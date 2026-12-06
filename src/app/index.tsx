@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import {
   FlatList,
   RefreshControl,
@@ -23,6 +23,7 @@ import { Sheet } from '../components/Sheet';
 import { Button, MenuRow, Segmented } from '../components/ui';
 import type { Book } from '../lib/api/types';
 import { continueReading, filterByShelf, shelfCounts, type Shelf } from '../lib/library';
+import { pendingBadgeCount } from '../lib/social';
 import { useApp } from '../state/app';
 import { fonts, radius, spring, type ThemePreference } from '../theme/tokens';
 import { useTheme } from '../theme/ThemeProvider';
@@ -59,6 +60,14 @@ export default function LibraryScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
+  const { refreshSocial } = app;
+  useFocusEffect(
+    useCallback(() => {
+      void refreshSocial();
+    }, [refreshSocial]),
+  );
+  const badge = pendingBadgeCount(app.friends, app.loans);
+
   const columns = Math.max(2, Math.floor((width - PADDING * 2 + GAP) / (MIN_CARD + GAP)));
   const cardWidth = (width - PADDING * 2 - GAP * (columns - 1)) / columns;
 
@@ -77,8 +86,15 @@ export default function LibraryScreen() {
   const header = (
     <View style={styles.headerBlock}>
       <View style={styles.titleRow}>
-        <View>
-          <Text style={[styles.title, { color: palette.ink }]}>Library</Text>
+        <View style={styles.titleBox}>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}
+            style={[styles.title, { color: palette.ink }]}
+          >
+            Library
+          </Text>
           <Text style={[styles.subtitle, { color: palette.muted }]}>
             {app.books.length} {app.books.length === 1 ? 'book' : 'books'}
             {app.online ? '' : ' · offline'}
@@ -91,6 +107,31 @@ export default function LibraryScreen() {
             style={iconButton}
           >
             <Icon name="search" size={19} color={palette.ink} />
+          </PressableScale>
+          <PressableScale
+            onPress={() => router.push('/friends')}
+            accessibilityLabel={badge > 0 ? `Friends, ${badge} pending` : 'Friends'}
+            style={iconButton}
+          >
+            <Icon name="users" size={19} color={palette.ink} />
+            {badge > 0 ? (
+              <Animated.View
+                entering={ZoomIn.springify().stiffness(spring.stiffness).damping(spring.damping)}
+                exiting={ZoomOut.duration(150)}
+                style={[styles.badge, { backgroundColor: palette.accent, borderColor: palette.bg }]}
+              >
+                <Text style={[styles.badgeText, { color: palette.accentInk }]}>
+                  {badge > 9 ? '9+' : badge}
+                </Text>
+              </Animated.View>
+            ) : null}
+          </PressableScale>
+          <PressableScale
+            onPress={() => router.push('/quotes')}
+            accessibilityLabel="Quotes"
+            style={iconButton}
+          >
+            <Icon name="bookmark" size={19} color={palette.ink} />
           </PressableScale>
           <PressableScale
             onPress={() => router.push('/stats')}
@@ -284,6 +325,7 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   headerBlock: { gap: 18 },
   titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
+  titleBox: { flexShrink: 1 },
   actions: { flexDirection: 'row', gap: 8 },
   title: { fontFamily: fonts.display, fontSize: 38, letterSpacing: -1 },
   subtitle: { fontFamily: fonts.uiMedium, fontSize: 13, marginTop: 2 },
@@ -295,6 +337,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,
   },
+  badge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: { fontFamily: fonts.uiBold, fontSize: 10 },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',

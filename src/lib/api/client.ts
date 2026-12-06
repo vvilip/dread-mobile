@@ -1,9 +1,18 @@
 import type {
+  AddFriendResult,
   AuthResponse,
   Book,
   BookPatch,
+  Friend,
+  FriendBook,
+  FriendRequest,
+  FriendsOverview,
+  Loan,
+  LoansOverview,
+  NewQuote,
   Progress,
   PutProgressResult,
+  Quote,
   ServerInfo,
   Stats,
   StatsRange,
@@ -108,6 +117,38 @@ export function createApiClient({ baseUrl, getToken, fetch: doFetch = fetch }: A
     updateBook: (id: string, patch: BookPatch) =>
       request<Book>(`/books/${id}`, { method: 'PATCH', body: patch }),
     deleteBook: (id: string) => request<void>(`/books/${id}`, { method: 'DELETE' }),
+
+    listFriends: () => request<FriendsOverview>('/friends'),
+    async addFriend(username: string): Promise<AddFriendResult> {
+      const response = await send('/friends', { method: 'POST', body: { username } });
+      if (!response.ok) throw await failure(response);
+      return response.status === 201
+        ? { status: 'requested', request: (await response.json()) as FriendRequest }
+        : { status: 'friends', friend: (await response.json()) as Friend };
+    },
+    acceptFriendRequest: (id: string) =>
+      request<Friend>(`/friends/requests/${id}/accept`, { method: 'POST' }),
+    deleteFriendRequest: (id: string) =>
+      request<void>(`/friends/requests/${id}`, { method: 'DELETE' }),
+    unfriend: (userId: string) => request<void>(`/friends/${userId}`, { method: 'DELETE' }),
+    friendBooks: (userId: string) => request<FriendBook[]>(`/friends/${userId}/books`),
+
+    listLoans: () => request<LoansOverview>('/loans'),
+    requestBookLoan: (bookId: string) =>
+      request<Loan>('/loans', { method: 'POST', body: { bookId } }),
+    requestLibraryLoan: (ownerId: string) =>
+      request<Loan>('/loans', { method: 'POST', body: { ownerId } }),
+    acceptLoan: (id: string) => request<Loan>(`/loans/${id}/accept`, { method: 'POST' }),
+    deleteLoan: (id: string) => request<void>(`/loans/${id}`, { method: 'DELETE' }),
+
+    listQuotes: (bookId?: string) =>
+      request<Quote[]>(
+        bookId ? `/quotes?${new URLSearchParams({ bookId }).toString()}` : '/quotes',
+      ),
+    createQuote: (quote: NewQuote) => request<Quote>('/quotes', { method: 'POST', body: quote }),
+    updateQuoteNote: (id: string, note: string) =>
+      request<Quote>(`/quotes/${id}`, { method: 'PATCH', body: { note } }),
+    deleteQuote: (id: string) => request<void>(`/quotes/${id}`, { method: 'DELETE' }),
 
     stats: (range: StatsRange = {}) => {
       const query = new URLSearchParams();

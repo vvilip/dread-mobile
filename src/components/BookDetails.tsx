@@ -13,6 +13,7 @@ import Animated, {
 import type { Book, BookStatus } from '../lib/api/types';
 import { progressSummary } from '../lib/labels';
 import { statusOf } from '../lib/library';
+import { borrowedFrom, loanForBook, returnPrompt } from '../lib/social';
 import { useApp } from '../state/app';
 import { fonts, radius, spring } from '../theme/tokens';
 import { useTheme } from '../theme/ThemeProvider';
@@ -73,7 +74,7 @@ function DetailsBody({ book, onClose, onRead }: { book: Book } & Omit<Props, 'bo
     </Animated.View>
   ) : (
     <Animated.View key="info" entering={reduceMotion ? undefined : SlideInLeft.duration(200)}>
-      <Info book={book} onEdit={() => setEditing(true)} onRead={onRead} />
+      <Info book={book} onEdit={() => setEditing(true)} onRead={onRead} onClose={onClose} />
     </Animated.View>
   );
 }
@@ -82,18 +83,22 @@ function Info({
   book,
   onEdit,
   onRead,
+  onClose,
 }: {
   book: Book;
   onEdit: () => void;
   onRead?: (book: Book) => void;
+  onClose: () => void;
 }) {
   const { palette } = useTheme();
   const app = useApp();
   const status = statusOf(book);
   const progress = book.progress;
+  const lender = borrowedFrom(book);
 
   const facts: [string, string][] = [
     ['Progress', progressSummary(book)],
+    ...(lender ? ([['Borrowed from', lender]] as [string, string][]) : []),
     ...(progress
       ? ([
           [
@@ -172,7 +177,16 @@ function Info({
 
       <View style={styles.actions}>
         <View style={styles.actionHalf}>
-          <Button label="Edit details" variant="ghost" icon="edit-3" onPress={onEdit} />
+          {lender ? (
+            <Button
+              label="Return"
+              variant="ghost"
+              icon="corner-up-left"
+              onPress={() => void confirmReturn(book, app, onClose)}
+            />
+          ) : (
+            <Button label="Edit details" variant="ghost" icon="edit-3" onPress={onEdit} />
+          )}
         </View>
         {onRead ? (
           <View style={styles.actionHalf}>
@@ -200,8 +214,41 @@ function Info({
           onPress={() => void changeStatus(status === 'DONE' ? 'READING' : 'DONE')}
         />
       ) : null}
+      {lender && app.downloaded.has(book.id) ? (
+        <MenuRow
+          icon="download-cloud"
+          label="Remove download"
+          onPress={() => app.removeLocal(book)}
+        />
+      ) : null}
     </View>
   );
+}
+
+async function confirmReturn(book: Book, app: ReturnType<typeof useApp>, onClose: () => void) {
+  const loans = (await app.refreshSocial()) ?? app.loans;
+  if (!loans) {
+    Alert.alert('Server not reachable', 'Try returning the book again when you are online.');
+    return;
+  }
+  const loan = loanForBook(book, loans.outgoing);
+  if (!loan) {
+    Alert.alert('Nothing to return', 'This loan has already ended.');
+    void app.refresh();
+    return;
+  }
+  const { title, message } = returnPrompt(loan, app.books);
+  Alert.alert(title, message, [
+    { text: 'Cancel', style: 'cancel' },
+    {
+      text: 'Return',
+      style: 'destructive',
+      onPress: () => {
+        onClose();
+        void app.endLoan(loan);
+      },
+    },
+  ]);
 }
 
 function EditForm({

@@ -1,3 +1,4 @@
+import * as Clipboard from 'expo-clipboard';
 import * as Device from 'expo-device';
 import * as Haptics from 'expo-haptics';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -7,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, {
   FadeIn,
+  FadeOut,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -19,17 +21,23 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookCover } from '../../components/BookCover';
 import { BookDetails } from '../../components/BookDetails';
 import { Icon } from '../../components/Icon';
+import { PressableScale } from '../../components/PressableScale';
+import { QuoteSheet } from '../../components/QuoteSheet';
 import { ProgressBar } from '../../components/ProgressBar';
 import { EpubView, type EpubViewHandle } from '../../components/reader/EpubView';
 import { FinishCard } from '../../components/reader/FinishCard';
-import { PdfView, type PdfViewHandle } from '../../components/reader/PdfView';
+import { PdfView, type PdfSelection, type PdfViewHandle } from '../../components/reader/PdfView';
 import { Scrubber } from '../../components/Scrubber';
 import { createLiveSeeker } from '../../lib/liveSeek';
 import { Sheet } from '../../components/Sheet';
 import { Button, Segmented } from '../../components/ui';
-import type { Book, Progress } from '../../lib/api/types';
+import { NetworkError } from '../../lib/api/client';
+import type { Book, Progress, Quote } from '../../lib/api/types';
 import { downloadBook, isDownloaded, localFile } from '../../lib/downloads';
 import { positionLabel } from '../../lib/labels';
+import { formatPdfAnchor, parseQuoteAnchor, type QuoteAnchor } from '../../lib/quoteAnchor';
+import { epubHighlights, newQuote, pdfHighlights, withoutQuote, withQuote } from '../../lib/quotes';
+import { errorMessage } from '../../lib/social';
 import { describeLocator, parseLocator, pdfLocator } from '../../lib/sync/locator';
 import { buildProgress } from '../../lib/sync/payload';
 import { useApp } from '../../state/app';
@@ -61,11 +69,26 @@ const newer = (a: Progress | null, b: Progress | null) => {
   return Date.parse(a.updatedAt) >= Date.parse(b.updatedAt) ? a : b;
 };
 
-function initialPdfPosition(initial: Progress | null): { page: number; offset: number } {
+function initialPdfPosition(
+  initial: Progress | null,
+  target: QuoteAnchor | null,
+): { page: number; offset: number } {
+  if (target?.kind === 'pdf') return { page: target.page, offset: 0 };
   const parsed = initial ? parseLocator(initial.locator) : null;
   return parsed?.kind === 'page'
     ? { page: parsed.page, offset: parsed.offset }
     : { page: 1, offset: 0 };
+}
+
+function initialEpubCfi(initial: Progress | null, target: QuoteAnchor | null): string | undefined {
+  if (target?.kind === 'epub') return target.cfi;
+  return initial && parseLocator(initial.locator)?.kind === 'cfi' ? initial.locator : undefined;
+}
+
+function saveFailure(e: unknown, online: boolean): string {
+  return !online || e instanceof NetworkError
+    ? 'Offline – quote not saved'
+    : `Quote not saved: ${errorMessage(e)}`;
 }
 
 async function serverProgress(fetcher: () => Promise<Progress | null>): Promise<Progress | null> {
@@ -75,14 +98,15 @@ async function serverProgress(fetcher: () => Promise<Progress | null>): Promise<
 
 export default function ReaderScreen() {
   useKeepAwake();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, anchor } = useLocalSearchParams<{ id: string; anchor?: string }>();
   const app = useApp();
   const book = app.books.find((b) => b.id === id);
+  const target = useMemo(() => (anchor ? parseQuoteAnchor(anchor) : null), [anchor]);
 
   if (!book) {
     return <Missing />;
   }
-  return <ReaderFor book={book} />;
+  return <ReaderFor key={anchor ?? ''} book={book} target={target} />;
 }
 
 function Missing() {
@@ -95,7 +119,7 @@ function Missing() {
   );
 }
 
-function ReaderFor({ book }: { book: Book }) {
+function ReaderFor({ book, target }: { book: Book; target: QuoteAnchor | null }) {
   const app = useApp();
   const toast = useToast();
   const insets = useSafeAreaInsets();
@@ -122,7 +146,11 @@ function ReaderFor({ book }: { book: Book }) {
   const [chromeShown, setChromeShown] = useState(true);
   const chrome = useSharedValue(1);
   const pdfRef = useRef<PdfViewHandle>(null);
-  const jumpPending = useRef(false);
+  const jumpPending = useRef(target !== null);
+  const [quotes, setQuotes] = useState<Quote[]>([]);
+  const [openQuote, setOpenQuote] = useState<Quote | null>(null);
+  const [pdfSelection, setPdfSelection] = useState<PdfSelection | null>(null);
+  const [savingQuote, setSavingQuote] = useState(false);
   const epubRef = useRef<EpubViewHandle>(null);
   const lastLocator = useRef<string | null>(book.progress?.locator ?? null);
 
@@ -152,6 +180,7 @@ function ReaderFor({ book }: { book: Book }) {
         }
         setPhase({ kind: 'ready', uri, initial });
       } catch (e) {
+        if (book.owner) void app.refresh();
         if (!cancelled) {
           setPhase({
             kind: 'error',
@@ -169,6 +198,62 @@ function ReaderFor({ book }: { book: Book }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book.id]);
+
+  useEffect(() => {
+    const api = app.api;
+    if (!api) return;
+    let cancelled = false;
+    api
+      .listQuotes(book.id)
+      .then((loaded) => {
+        if (!cancelled) setQuotes(loaded);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [app.api, book.id]);
+
+  const pdfMarks = useMemo(() => pdfHighlights(quotes), [quotes]);
+  const epubMarks = useMemo(() => epubHighlights(quotes), [quotes]);
+
+  const saveQuote = useCallback(
+    async (anchor: string, text: string, page: number | null, percentage: number | null) => {
+      const api = app.api;
+      if (!api) return false;
+      setSavingQuote(true);
+      try {
+        const saved = await api.createQuote(
+          newQuote({ bookId: book.id, text, anchor, page, percentage }),
+        );
+        setQuotes((current) => withQuote(current, saved));
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        toast('Quote saved', 'success');
+        return true;
+      } catch (e) {
+        toast(saveFailure(e, app.online), 'error');
+        return false;
+      } finally {
+        setSavingQuote(false);
+      }
+    },
+    [app.api, app.online, book.id, toast],
+  );
+
+  const quoteById = useCallback(
+    (quoteId: string) => {
+      const quote = quotes.find((q) => q.id === quoteId);
+      if (quote) setOpenQuote(quote);
+    },
+    [quotes],
+  );
+
+  const copyText = useCallback(
+    (text: string) => {
+      void Clipboard.setStringAsync(text).then(() => toast('Copied'));
+    },
+    [toast],
+  );
 
   const jumpTo = useCallback((progress: Progress) => {
     const parsed = parseLocator(progress.locator);
@@ -247,6 +332,22 @@ function ReaderFor({ book }: { book: Book }) {
     },
     [report],
   );
+
+  const saveEpubQuote = useCallback(
+    (cfiRange: string, text: string) =>
+      void saveQuote(cfiRange, text, position.page, position.fraction),
+    [saveQuote, position.page, position.fraction],
+  );
+
+  const savePdfQuote = useCallback(async () => {
+    if (!pdfSelection) return;
+    const { page, start, end, text } = pdfSelection;
+    const fraction = pageCount > 1 ? (page - 1) / (pageCount - 1) : null;
+    if (await saveQuote(formatPdfAnchor({ page, start, end }), text, page, fraction)) {
+      pdfRef.current?.clearSelection();
+      setPdfSelection(null);
+    }
+  }, [pdfSelection, pageCount, saveQuote]);
 
   const onEpubLocation = useCallback(
     (cfi: string, percentage: number, pages: { page: number; totalPages: number } | null) => {
@@ -332,24 +433,27 @@ function ReaderFor({ book }: { book: Book }) {
             <PdfView
               ref={pdfRef}
               uri={phase.uri}
-              initialPage={initialPdfPosition(phase.initial).page}
-              initialOffset={initialPdfPosition(phase.initial).offset}
+              initialPage={initialPdfPosition(phase.initial, target).page}
+              initialOffset={initialPdfPosition(phase.initial, target).offset}
               palette={palette}
+              highlights={pdfMarks}
               onPage={onPdfPage}
               onTap={toggleChrome}
+              onSelection={setPdfSelection}
+              onHighlightTap={quoteById}
               onError={(message) => setPhase({ kind: 'error', message })}
             />
           ) : (
             <EpubView
               ref={epubRef}
               uri={phase.uri}
-              initialCfi={
-                phase.initial && parseLocator(phase.initial.locator)?.kind === 'cfi'
-                  ? phase.initial.locator
-                  : undefined
-              }
+              initialCfi={initialEpubCfi(phase.initial, target)}
               palette={palette}
               fontSize={epubFontSize}
+              highlights={epubMarks}
+              onSaveQuote={saveEpubQuote}
+              onCopy={copyText}
+              onHighlightPress={quoteById}
               onLocation={onEpubLocation}
               onTap={toggleChrome}
               onError={(message) => setPhase({ kind: 'error', message })}
@@ -470,7 +574,38 @@ function ReaderFor({ book }: { book: Book }) {
         />
       ) : null}
 
+      {pdfSelection ? (
+        <Animated.View
+          entering={FadeIn.duration(duration.fast)}
+          exiting={FadeOut.duration(duration.fast)}
+          style={[styles.saveQuote, { bottom: insets.bottom + (chromeShown ? 96 : 24) }]}
+        >
+          <PressableScale
+            onPress={() => void savePdfQuote()}
+            disabled={savingQuote}
+            accessibilityRole="button"
+            accessibilityLabel="Save quote"
+            style={[styles.saveQuoteButton, { backgroundColor: palette.ink }]}
+          >
+            <Icon name="bookmark" size={16} color={palette.bg} />
+            <Text style={[styles.saveQuoteText, { color: palette.bg }]}>
+              {savingQuote ? 'Saving…' : 'Save quote'}
+            </Text>
+          </PressableScale>
+        </Animated.View>
+      ) : null}
+
       <BookDetails book={detailsOpen ? book : null} onClose={() => setDetailsOpen(false)} />
+
+      <QuoteSheet
+        quote={openQuote}
+        onClose={() => setOpenQuote(null)}
+        onChange={(quote) => {
+          setQuotes((current) => withQuote(current, quote));
+          setOpenQuote(quote);
+        }}
+        onDelete={(quoteId) => setQuotes((current) => withoutQuote(current, quoteId))}
+      />
 
       <Sheet visible={settingsOpen} onClose={() => setSettingsOpen(false)}>
         <View style={styles.sheet}>
@@ -559,6 +694,21 @@ const styles = StyleSheet.create({
   },
   bottomRow: { flexDirection: 'row', justifyContent: 'center' },
   positionText: { fontFamily: fonts.uiMedium, fontSize: 12 },
+  saveQuote: { position: 'absolute', alignSelf: 'center' },
+  saveQuoteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 44,
+    paddingHorizontal: 18,
+    borderRadius: radius.pill,
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
+  },
+  saveQuoteText: { fontFamily: fonts.uiBold, fontSize: 14 },
   sheet: { gap: 14 },
   sheetTitle: { fontFamily: fonts.display, fontSize: 22 },
   section: { fontFamily: fonts.uiBold, fontSize: 11, letterSpacing: 1.2 },

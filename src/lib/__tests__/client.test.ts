@@ -196,3 +196,166 @@ describe('stats and status', () => {
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ status: 'DONE' });
   });
 });
+
+describe('friends', () => {
+  const bob = { id: 'u2', username: 'bob' };
+  const request = { id: 'r1', user: bob, createdAt: '2026-12-01T00:00:00.000Z' };
+  const friend = { id: 'u2', username: 'bob', since: '2026-12-01T00:00:00.000Z' };
+
+  it('lists friends and requests', async () => {
+    const body = { friends: [friend], incoming: [request], outgoing: [] };
+    const { api, calls } = client([json(200, body)]);
+    await expect(api.listFriends()).resolves.toEqual(body);
+    expect(calls[0]?.url).toBe('https://srv/api/friends');
+  });
+
+  it('reports a sent request on 201', async () => {
+    const { api, calls } = client([json(201, request)]);
+    await expect(api.addFriend('Bob')).resolves.toEqual({ status: 'requested', request });
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ username: 'Bob' });
+  });
+
+  it('reports an immediate friendship on 200', async () => {
+    const { api } = client([json(200, friend)]);
+    await expect(api.addFriend('bob')).resolves.toEqual({ status: 'friends', friend });
+  });
+
+  it('throws ApiError for unknown usernames', async () => {
+    const { api } = client([json(404, { error: 'unknown user' })]);
+    await expect(api.addFriend('ghost')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('accepts, declines and unfriends', async () => {
+    const { api, calls } = client([json(200, friend), json(204, undefined), json(204, undefined)]);
+    await expect(api.acceptFriendRequest('r1')).resolves.toEqual(friend);
+    await api.deleteFriendRequest('r1');
+    await api.unfriend('u2');
+    expect(calls.map((c) => [c.init.method, c.url])).toEqual([
+      ['POST', 'https://srv/api/friends/requests/r1/accept'],
+      ['DELETE', 'https://srv/api/friends/requests/r1'],
+      ['DELETE', 'https://srv/api/friends/u2'],
+    ]);
+  });
+
+  it("lists a friend's books", async () => {
+    const books = [
+      {
+        id: 'b9',
+        title: 'Dune',
+        author: null,
+        format: 'EPUB',
+        hasCover: true,
+        pageCount: null,
+        access: 'NONE',
+      },
+    ];
+    const { api, calls } = client([json(200, books)]);
+    await expect(api.friendBooks('u2')).resolves.toEqual(books);
+    expect(calls[0]?.url).toBe('https://srv/api/friends/u2/books');
+  });
+});
+
+describe('loans', () => {
+  const loan = {
+    id: 'l1',
+    owner: { id: 'u2', username: 'bob' },
+    borrower: { id: 'u1', username: 'phil' },
+    book: null,
+    status: 'PENDING',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    acceptedAt: null,
+  };
+
+  it('lists loans', async () => {
+    const body = { incoming: [], outgoing: [loan] };
+    const { api, calls } = client([json(200, body)]);
+    await expect(api.listLoans()).resolves.toEqual(body);
+    expect(calls[0]?.url).toBe('https://srv/api/loans');
+  });
+
+  it('requests a single book or a whole library', async () => {
+    const { api, calls } = client([json(201, loan), json(201, loan)]);
+    await api.requestBookLoan('b9');
+    await api.requestLibraryLoan('u2');
+    expect(calls.map((c) => c.init.method)).toEqual(['POST', 'POST']);
+    expect(calls[0]?.url).toBe('https://srv/api/loans');
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ bookId: 'b9' });
+    expect(JSON.parse(String(calls[1]?.init.body))).toEqual({ ownerId: 'u2' });
+  });
+
+  it('accepts and ends loans', async () => {
+    const { api, calls } = client([json(200, { ...loan, status: 'ACTIVE' }), json(204, undefined)]);
+    await expect(api.acceptLoan('l1')).resolves.toMatchObject({ status: 'ACTIVE' });
+    await api.deleteLoan('l1');
+    expect(calls.map((c) => [c.init.method, c.url])).toEqual([
+      ['POST', 'https://srv/api/loans/l1/accept'],
+      ['DELETE', 'https://srv/api/loans/l1'],
+    ]);
+  });
+});
+
+describe('quotes', () => {
+  const quote = {
+    id: 'q1',
+    bookId: 'b1',
+    bookTitle: 'Dune',
+    bookAuthor: 'Frank Herbert',
+    text: 'Fear is the mind-killer.',
+    note: null,
+    anchor: 'epubcfi(/6/14!/4/2,/1:0,/1:24)',
+    page: 12,
+    percentage: 0.08,
+    readable: true,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  };
+
+  it('lists all quotes or the quotes of one book', async () => {
+    const { api, calls } = client([json(200, [quote]), json(200, [])]);
+    await expect(api.listQuotes()).resolves.toEqual([quote]);
+    await api.listQuotes('b 1');
+    expect(calls[0]?.url).toBe('https://srv/api/quotes');
+    expect(calls[1]?.url).toBe('https://srv/api/quotes?bookId=b+1');
+  });
+
+  it('creates a quote', async () => {
+    const { api, calls } = client([json(201, quote)]);
+    await expect(
+      api.createQuote({
+        bookId: 'b1',
+        text: quote.text,
+        anchor: quote.anchor,
+        page: 12,
+        percentage: 0.08,
+      }),
+    ).resolves.toEqual(quote);
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(calls[0]?.url).toBe('https://srv/api/quotes');
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+      bookId: 'b1',
+      text: quote.text,
+      anchor: quote.anchor,
+      page: 12,
+      percentage: 0.08,
+    });
+  });
+
+  it('updates the note and deletes a quote', async () => {
+    const { api, calls } = client([json(200, { ...quote, note: 'fridge' }), json(204, undefined)]);
+    await expect(api.updateQuoteNote('q1', 'fridge')).resolves.toMatchObject({ note: 'fridge' });
+    await api.deleteQuote('q1');
+    expect(calls.map((c) => [c.init.method, c.url])).toEqual([
+      ['PATCH', 'https://srv/api/quotes/q1'],
+      ['DELETE', 'https://srv/api/quotes/q1'],
+    ]);
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ note: 'fridge' });
+  });
+
+  it('surfaces a missing book as an api error', async () => {
+    const { api } = client([json(404, { error: 'Book not found' })]);
+    await expect(
+      api.createQuote({ bookId: 'gone', text: 'x', anchor: 'pdf:1:0-1' }),
+    ).rejects.toEqual(new ApiError(404, 'Book not found'));
+  });
+});

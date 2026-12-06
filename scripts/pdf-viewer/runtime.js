@@ -1,9 +1,28 @@
 const MAX_PIXELS = 12000000;
 const PAGE_THEMES = {
-  light: { page: '#ffffff', filter: 'none' },
-  sepia: { page: '#f8f1e2', filter: 'sepia(0.28) brightness(0.98)' },
-  dark: { page: '#262422', filter: 'invert(0.88) hue-rotate(180deg) brightness(1.05)' },
+  light: {
+    page: '#ffffff',
+    filter: 'none',
+    highlight: '#e4572e',
+    highlightOpacity: '0.3',
+    highlightBlend: 'multiply',
+  },
+  sepia: {
+    page: '#f8f1e2',
+    filter: 'sepia(0.28) brightness(0.98)',
+    highlight: '#e4572e',
+    highlightOpacity: '0.3',
+    highlightBlend: 'multiply',
+  },
+  dark: {
+    page: '#262422',
+    filter: 'invert(0.88) hue-rotate(180deg) brightness(1.05)',
+    highlight: '#ff7a50',
+    highlightOpacity: '0.42',
+    highlightBlend: 'screen',
+  },
 };
+const HIT_SLOP = 4;
 
 const config = window.__DREAD_PDF__ || {};
 const scroller = document.getElementById('scroller');
@@ -23,12 +42,20 @@ let state = { page: Math.max(1, config.page || 1), offset: clamp01(config.offset
 let reported = { page: 0, offset: -1 };
 let renderQueue = Promise.resolve();
 let suppressReport = false;
+const textLayers = new Map();
+let selectionLock = null;
+let highlights = [];
+let selectionTimer = null;
+let postedSelection = null;
 
 function applyTheme(background, mode) {
   const theme = PAGE_THEMES[mode] || PAGE_THEMES.light;
   document.documentElement.style.setProperty('--bg', background || '#f7f4ee');
   document.documentElement.style.setProperty('--page', theme.page);
   document.documentElement.style.setProperty('--filter', theme.filter);
+  document.documentElement.style.setProperty('--highlight', theme.highlight);
+  document.documentElement.style.setProperty('--highlight-opacity', theme.highlightOpacity);
+  document.documentElement.style.setProperty('--highlight-blend', theme.highlightBlend);
 }
 
 function loadBytes(uri) {
@@ -108,6 +135,7 @@ function createSlots() {
       scale: 1,
       canvas: null,
       text: null,
+      marks: null,
       textScale: 0,
       pixelScale: 0,
       busy: false,
@@ -185,6 +213,15 @@ function onScroll() {
   if (frame) return;
   frame = requestAnimationFrame(() => {
     frame = 0;
+    const correction = selectionScrollCorrection(
+      horizontal ? selectionLock : null,
+      scroller.scrollLeft,
+      window.innerWidth,
+    );
+    if (correction !== null) {
+      scroller.scrollTo({ left: correction, behavior: 'auto' });
+      return;
+    }
     const position = currentPosition();
     if (position.page !== reported.page) report(false);
     clearTimeout(reportTimer);
@@ -214,9 +251,10 @@ function release(slot) {
     slot.canvas = null;
   }
   if (slot.text) {
-    slot.text.remove();
+    detachTextLayer(slot.text);
     slot.text = null;
   }
+  removeHighlights(slot);
   slot.pixelScale = 0;
   slot.textScale = 0;
 }
@@ -278,7 +316,8 @@ async function renderSlot(slot) {
       slot.pixelScale = slot.scale * pixelScale;
     }
     if (slot.textScale !== slot.scale) {
-      if (slot.text) slot.text.remove();
+      if (slot.text) detachTextLayer(slot.text);
+      removeHighlights(slot);
       const text = document.createElement('div');
       text.className = 'textLayer';
       slot.page.appendChild(text);
@@ -289,6 +328,8 @@ async function renderSlot(slot) {
         container: text,
         viewport: page.getViewport({ scale: slot.scale }),
       }).render();
+      attachTextLayer(text);
+      renderHighlights(slot);
     }
   } finally {
     slot.busy = false;
@@ -306,6 +347,305 @@ function relayout() {
   });
 }
 
+function attachTextLayer(layer) {
+  const end = document.createElement('div');
+  end.className = 'endOfContent';
+  layer.append(end);
+  layer.addEventListener('pointerdown', () => layer.classList.add('selecting'));
+  textLayers.set(layer, end);
+}
+
+function detachTextLayer(layer) {
+  textLayers.delete(layer);
+  layer.remove();
+}
+
+function resetTextLayer(end, layer) {
+  layer.append(end);
+  end.style.width = '';
+  end.style.height = '';
+  end.style.userSelect = '';
+  layer.classList.remove('selecting');
+}
+
+function textNodesOf(layer) {
+  const nodes = [];
+  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) nodes.push(node);
+  return nodes;
+}
+
+function boundaryOffset(layer, total, container, offset) {
+  const bounds = document.createRange();
+  bounds.selectNodeContents(layer);
+  const side = bounds.comparePoint(container, offset);
+  if (side !== 0) return side < 0 ? 0 : total;
+  bounds.setEnd(container, offset);
+  return bounds.toString().length;
+}
+
+function layerText(layer, start, end) {
+  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  let text = '';
+  let position = 0;
+  let node;
+  while (position < end && (node = walker.nextNode())) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const from = Math.max(start, position);
+      const to = Math.min(end, position + node.length);
+      if (from < to) text += node.data.slice(from - position, to - position);
+      position += node.length;
+    } else if (node.nodeName === 'BR' && position > start) {
+      text += '\n';
+    }
+  }
+  return text;
+}
+
+function selectionAnchor() {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  for (const slot of slots) {
+    const layer = slot.text;
+    if (!layer || !textLayers.has(layer) || !range.intersectsNode(layer)) continue;
+    const total = textNodesOf(layer).reduce((sum, node) => sum + node.length, 0);
+    const span = clampPdfSpan(
+      boundaryOffset(layer, total, range.startContainer, range.startOffset),
+      boundaryOffset(layer, total, range.endContainer, range.endOffset),
+      total,
+    );
+    if (!span) continue;
+    const text = layerText(layer, span.start, span.end);
+    if (!text.trim()) return null;
+    return { page: slot.index + 1, start: span.start, end: span.end, text };
+  }
+  return null;
+}
+
+function reportSelection() {
+  const found = selectionAnchor();
+  const key = found ? formatPdfAnchor(found) : null;
+  if (key === postedSelection) return;
+  postedSelection = key;
+  post(
+    found
+      ? {
+          type: 'selection',
+          page: found.page,
+          start: found.start,
+          end: found.end,
+          text: found.text,
+        }
+      : { type: 'selectionCleared' },
+  );
+}
+
+function scheduleSelectionReport() {
+  clearTimeout(selectionTimer);
+  selectionTimer = setTimeout(reportSelection, 200);
+}
+
+function removeHighlights(slot) {
+  if (slot.marks) {
+    slot.marks.remove();
+    slot.marks = null;
+  }
+}
+
+function highlightRects(nodes, item, origin) {
+  const lengths = nodes.map((node) => node.length);
+  const from = pointAtOffset(lengths, item.start, 'start');
+  const to = pointAtOffset(lengths, item.end, 'end');
+  if (!from || !to) return [];
+  const range = document.createRange();
+  const rects = [];
+  for (let i = from.index; i <= to.index; i++) {
+    const node = nodes[i];
+    const start = i === from.index ? from.offset : 0;
+    const end = i === to.index ? to.offset : node.length;
+    if (end <= start) continue;
+    range.setStart(node, start);
+    range.setEnd(node, end);
+    for (const rect of range.getClientRects()) {
+      if (rect.width > 0 && rect.height > 0) {
+        rects.push({
+          left: rect.left - origin.left,
+          top: rect.top - origin.top,
+          width: rect.width,
+          height: rect.height,
+        });
+      }
+    }
+  }
+  return rects;
+}
+
+function renderHighlights(slot) {
+  removeHighlights(slot);
+  const layer = slot.text;
+  const items = highlights.filter((item) => item.page === slot.index + 1);
+  if (!layer || !textLayers.has(layer) || items.length === 0) return;
+  const nodes = textNodesOf(layer);
+  const origin = slot.page.getBoundingClientRect();
+  const marks = document.createElement('div');
+  marks.className = 'highlights';
+  for (const item of items) {
+    const group = document.createElement('div');
+    group.className = 'highlight';
+    group.dataset.id = item.id;
+    for (const rect of highlightRects(nodes, item, origin)) {
+      const box = document.createElement('div');
+      box.style.left = `${rect.left}px`;
+      box.style.top = `${rect.top}px`;
+      box.style.width = `${rect.width}px`;
+      box.style.height = `${rect.height}px`;
+      group.appendChild(box);
+    }
+    if (group.firstChild) marks.appendChild(group);
+  }
+  slot.page.insertBefore(marks, layer);
+  slot.marks = marks;
+}
+
+function setHighlights(items) {
+  highlights = Array.isArray(items) ? items : [];
+  for (const slot of slots) renderHighlights(slot);
+}
+
+function highlightAt(x, y) {
+  for (const box of document.querySelectorAll('.highlight > div')) {
+    const rect = box.getBoundingClientRect();
+    if (
+      x >= rect.left - HIT_SLOP &&
+      x <= rect.right + HIT_SLOP &&
+      y >= rect.top - HIT_SLOP &&
+      y <= rect.bottom + HIT_SLOP
+    )
+      return box.parentElement.dataset.id;
+  }
+  return null;
+}
+
+function clearSelection() {
+  const selection = window.getSelection();
+  if (selection) selection.removeAllRanges();
+  selectionLock = null;
+}
+
+function textBoundary(layer, atEnd) {
+  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  if (!node) return null;
+  if (!atEnd) return { node, offset: 0 };
+  let last = node;
+  while ((node = walker.nextNode())) last = node;
+  return { node: last, offset: last.length };
+}
+
+function keepFocusOnPage(selection, page) {
+  const layer = slots[page - 1] && slots[page - 1].text;
+  if (!layer || !layer.contains(selection.anchorNode) || layer.contains(selection.focusNode))
+    return;
+  const bounds = document.createRange();
+  bounds.selectNodeContents(layer);
+  const side = bounds.comparePoint(selection.focusNode, selection.focusOffset);
+  if (side === 0) return;
+  const edge = textBoundary(layer, side > 0);
+  if (edge) {
+    selection.setBaseAndExtent(
+      selection.anchorNode,
+      selection.anchorOffset,
+      edge.node,
+      edge.offset,
+    );
+  }
+}
+
+function updateSelectionLock(selection) {
+  if (!horizontal || !selection || selection.rangeCount === 0 || selection.isCollapsed) {
+    selectionLock = null;
+    return;
+  }
+  if (selectionLock === null) selectionLock = currentPosition().page;
+  keepFocusOnPage(selection, selectionLock);
+}
+
+let selectionPointerDown = false;
+let modernSelection;
+let previousRange = null;
+
+function usesModernSelection() {
+  if (modernSelection === undefined) {
+    const brand =
+      navigator.userAgentData &&
+      navigator.userAgentData.brands.find((entry) => entry.brand === 'Chromium');
+    const version = brand
+      ? brand.version
+      : (/\bChrome\/(\d+)\b/.exec(navigator.userAgent) || [])[1];
+    modernSelection = !!version && parseInt(version, 10) >= 148;
+  }
+  return modernSelection;
+}
+
+function markSelectingLayers(selection) {
+  const active = new Set();
+  for (let i = 0; i < selection.rangeCount; i++) {
+    const range = selection.getRangeAt(i);
+    if (range.collapsed && !selectionPointerDown) continue;
+    for (const layer of textLayers.keys()) {
+      if (range.intersectsNode(layer)) active.add(layer);
+    }
+  }
+  for (const [layer, end] of textLayers) {
+    if (active.has(layer)) layer.classList.add('selecting');
+    else resetTextLayer(end, layer);
+  }
+}
+
+// Port of pdf.js TextLayerBuilder's selection guard (web/pdf_viewer.mjs): older Chromium
+// resolves a drag point outside the text spans to an arbitrary spot in the layer, so the
+// selection jumps unless .endOfContent sits right behind the moving end.
+function followSelectionEnd(selection) {
+  const range = selection.getRangeAt(0);
+  const modifyStart =
+    previousRange &&
+    (range.compareBoundaryPoints(Range.END_TO_END, previousRange) === 0 ||
+      range.compareBoundaryPoints(Range.START_TO_END, previousRange) === 0);
+  let anchor = modifyStart ? range.startContainer : range.endContainer;
+  if (anchor.nodeType === Node.TEXT_NODE) anchor = anchor.parentNode;
+  if (!modifyStart && range.endOffset === 0) {
+    do {
+      while (!anchor.previousSibling) anchor = anchor.parentNode;
+      anchor = anchor.previousSibling;
+    } while (!anchor.childNodes.length);
+  }
+  const layer = anchor.parentElement && anchor.parentElement.closest('.textLayer');
+  const end = textLayers.get(layer);
+  if (end) {
+    end.style.width = layer.style.width;
+    end.style.height = layer.style.height;
+    end.style.userSelect = 'text';
+    anchor.parentElement.insertBefore(end, modifyStart ? anchor : anchor.nextSibling);
+  }
+  previousRange = range.cloneRange();
+}
+
+document.addEventListener('selectionchange', () => {
+  const selection = document.getSelection();
+  updateSelectionLock(selection);
+  if (!selection || selection.rangeCount === 0) {
+    textLayers.forEach(resetTextLayer);
+    previousRange = null;
+    scheduleSelectionReport();
+    return;
+  }
+  markSelectingLayers(selection);
+  if (!usesModernSelection()) followSelectionEnd(selection);
+  scheduleSelectionReport();
+});
+
 function turn(delta) {
   const position = currentPosition();
   if (!horizontal && delta < 0 && position.offset > 0.02) {
@@ -319,6 +659,7 @@ let pointer = null;
 document.addEventListener(
   'pointerdown',
   (event) => {
+    selectionPointerDown = true;
     pointer = event.isPrimary
       ? { id: event.pointerId, x: event.clientX, y: event.clientY, time: Date.now() }
       : null;
@@ -327,10 +668,13 @@ document.addEventListener(
 );
 document.addEventListener('pointercancel', () => {
   pointer = null;
+  selectionPointerDown = false;
 });
 document.addEventListener(
   'pointerup',
   (event) => {
+    selectionPointerDown = false;
+    textLayers.forEach(resetTextLayer);
     const start = pointer;
     pointer = null;
     if (!start || start.id !== event.pointerId) return;
@@ -342,6 +686,11 @@ document.addEventListener(
       return;
     }
     if (event.target && event.target.closest && event.target.closest('a')) return;
+    const highlight = highlightAt(event.clientX, event.clientY);
+    if (highlight) {
+      post({ type: 'highlightTap', id: highlight });
+      return;
+    }
     const vv = window.visualViewport;
     const x = vv ? (event.clientX - vv.offsetLeft) / vv.width : event.clientX / window.innerWidth;
     post({ type: 'tap', x: round4(clamp01(x)) });
@@ -373,12 +722,20 @@ scroller.addEventListener('scroll', onScroll, { passive: true });
 
 window.dreadViewer = {
   receive(command) {
+    if (command && command.type === 'highlights') {
+      setHighlights(command.items);
+      return;
+    }
     if (!command || total === 0) return;
-    if (command.type === 'goTo') {
+    if (command.type === 'clearSelection') {
+      clearSelection();
+    } else if (command.type === 'goTo') {
+      clearSelection();
       scrollToPosition(command.page, command.offset || 0, false);
       report(true);
       ensureRendered();
     } else if (command.type === 'turn') {
+      clearSelection();
       turn(command.delta);
     } else if (command.type === 'theme') {
       applyTheme(command.background, command.mode);

@@ -45,3 +45,53 @@ describe('decodeViewerEvent', () => {
     expect(decodeViewerEvent('{"type":"hello"}')).toBeNull();
   });
 });
+
+describe('quote highlights', () => {
+  it('encodes highlight and selection commands', () => {
+    expect(
+      encodeViewerCommand({
+        type: 'highlights',
+        items: [{ id: 'q1', page: 2, start: 3, end: 9 }],
+      }),
+    ).toBe(
+      'window.dreadViewer&&window.dreadViewer.receive({"type":"highlights","items":[{"id":"q1","page":2,"start":3,"end":9}]});true;',
+    );
+    expect(encodeViewerCommand({ type: 'clearSelection' })).toBe(
+      'window.dreadViewer&&window.dreadViewer.receive({"type":"clearSelection"});true;',
+    );
+  });
+
+  it('reads selections', () => {
+    expect(
+      decodeViewerEvent('{"type":"selection","page":4,"start":10,"end":32,"text":"mind-killer"}'),
+    ).toEqual({ type: 'selection', page: 4, start: 10, end: 32, text: 'mind-killer' });
+    expect(decodeViewerEvent('{"type":"selectionCleared"}')).toEqual({
+      type: 'selectionCleared',
+    });
+  });
+
+  it('rejects malformed selections', () => {
+    expect(
+      decodeViewerEvent('{"type":"selection","page":0,"start":1,"end":2,"text":"x"}'),
+    ).toBeNull();
+    expect(
+      decodeViewerEvent('{"type":"selection","page":1,"start":5,"end":5,"text":"x"}'),
+    ).toBeNull();
+    expect(
+      decodeViewerEvent('{"type":"selection","page":1,"start":-1,"end":5,"text":"x"}'),
+    ).toBeNull();
+    expect(decodeViewerEvent('{"type":"selection","page":1,"start":1,"end":5}')).toBeNull();
+    expect(
+      decodeViewerEvent('{"type":"selection","page":1,"start":1.5,"end":5,"text":"x"}'),
+    ).toBeNull();
+  });
+
+  it('reads highlight taps', () => {
+    expect(decodeViewerEvent('{"type":"highlightTap","id":"q1"}')).toEqual({
+      type: 'highlightTap',
+      id: 'q1',
+    });
+    expect(decodeViewerEvent('{"type":"highlightTap","id":7}')).toBeNull();
+    expect(decodeViewerEvent('{"type":"highlightTap","id":""}')).toBeNull();
+  });
+});

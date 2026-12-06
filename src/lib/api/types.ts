@@ -26,6 +26,7 @@ export type Book = {
   createdAt: string;
   updatedAt: string;
   progress: Progress | null;
+  owner?: User | null;
 };
 
 export type User = {
@@ -79,3 +80,68 @@ export type Stats = {
 
 export type PutProgressResult =
   { status: 'saved'; progress: Progress } | { status: 'conflict'; progress: Progress };
+
+export type Friend = { id: string; username: string; since: string };
+
+export type FriendRequest = { id: string; user: User; createdAt: string };
+
+export type FriendsOverview = {
+  friends: Friend[];
+  incoming: FriendRequest[];
+  outgoing: FriendRequest[];
+};
+
+export type AddFriendResult =
+  { status: 'requested'; request: FriendRequest } | { status: 'friends'; friend: Friend };
+
+export type BookAccess = 'NONE' | 'REQUESTED' | 'BORROWED';
+
+export type FriendBook = {
+  id: string;
+  title: string;
+  author: string | null;
+  format: BookFormat;
+  hasCover: boolean;
+  pageCount: number | null;
+  access: BookAccess;
+};
+
+export type LoanBook = Pick<FriendBook, 'id' | 'title' | 'author' | 'format' | 'hasCover'>;
+
+export type LoanStatus = 'PENDING' | 'ACTIVE';
+
+export type Loan = {
+  id: string;
+  owner: User;
+  borrower: User;
+  book: LoanBook | null;
+  status: LoanStatus;
+  createdAt: string;
+  acceptedAt: string | null;
+};
+
+export type LoansOverview = { incoming: Loan[]; outgoing: Loan[] };
+
+export type Quote = {
+  id: string;
+  bookId: string | null;
+  bookTitle: string;
+  bookAuthor: string | null;
+  text: string;
+  note: string | null;
+  anchor: string;
+  page: number | null;
+  percentage: number | null;
+  readable: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type NewQuote = {
+  bookId: string;
+  text: string;
+  anchor: string;
+  page?: number;
+  percentage?: number;
+  note?: string;
+};

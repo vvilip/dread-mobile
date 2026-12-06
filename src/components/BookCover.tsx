@@ -7,8 +7,12 @@ import { coverPalette, initials } from '../lib/covers';
 import { useApp } from '../state/app';
 import { fonts, radius } from '../theme/tokens';
 
+export type CoverBook = Pick<Book, 'id' | 'title' | 'author' | 'hasCover'> & {
+  updatedAt?: string;
+};
+
 type Props = {
-  book: Book;
+  book: CoverBook;
   width: number;
   style?: StyleProp<ViewStyle>;
 };
@@ -29,7 +33,7 @@ export function BookCover({ book, width, style }: Props) {
           source={{
             uri: api.coverUrl(book.id),
             headers: api.authHeaders(),
-            cacheKey: `${book.id}-${book.updatedAt}`,
+            cacheKey: book.updatedAt ? `${book.id}-${book.updatedAt}` : book.id,
           }}
           cachePolicy="disk"
           contentFit="cover"

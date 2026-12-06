@@ -22,6 +22,7 @@ import {
   decodeViewerEvent,
   encodeViewerCommand,
   type ViewerCommand,
+  type ViewerHighlight,
   type ViewerTheme,
 } from '../../lib/pdfBridge';
 import { curtain, initialCurtain } from '../../lib/reloadCurtain';
@@ -34,15 +35,23 @@ type ViewerWebViewProps = AndroidWebViewProps &
   Pick<IOSWebViewProps, 'allowingReadAccessToURL' | 'bounces'> & { ref?: Ref<WebViewHandle> };
 const ViewerWebView = WebView as unknown as ComponentType<ViewerWebViewProps>;
 
-export type PdfViewHandle = { goToPage: (page: number, offset?: number) => void };
+export type PdfViewHandle = {
+  goToPage: (page: number, offset?: number) => void;
+  clearSelection: () => void;
+};
+
+export type PdfSelection = { page: number; start: number; end: number; text: string };
 
 type Props = {
   uri: string;
   initialPage: number;
   initialOffset: number;
   palette: Palette;
+  highlights: ViewerHighlight[];
   onPage: (page: number, total: number, offset: number) => void;
   onTap: () => void;
+  onSelection: (selection: PdfSelection | null) => void;
+  onHighlightTap: (id: string) => void;
   onError: (message: string) => void;
 };
 
@@ -59,18 +68,30 @@ async function viewerFile(): Promise<string> {
 }
 
 export const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
-  { uri, initialPage, initialOffset, palette, onPage, onTap, onError },
+  {
+    uri,
+    initialPage,
+    initialOffset,
+    palette,
+    highlights,
+    onPage,
+    onTap,
+    onSelection,
+    onHighlightTap,
+    onError,
+  },
   ref,
 ) {
   const webview = useRef<WebViewHandle>(null);
   const [htmlUri, setHtmlUri] = useState<string | null>(null);
   const [curtainState, dispatch] = useReducer(curtain, 'pdf', initialCurtain);
   const initial = useRef({ page: initialPage, offset: initialOffset, palette });
-  const callbacks = useRef({ onPage, onTap, onError });
+  const callbacks = useRef({ onPage, onTap, onSelection, onHighlightTap, onError });
+  const currentHighlights = useRef(highlights);
 
   useEffect(() => {
-    callbacks.current = { onPage, onTap, onError };
-  }, [onPage, onTap, onError]);
+    callbacks.current = { onPage, onTap, onSelection, onHighlightTap, onError };
+  }, [onPage, onTap, onSelection, onHighlightTap, onError]);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,7 +108,13 @@ export const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
 
   useImperativeHandle(ref, () => ({
     goToPage: (page: number, offset = 0) => send({ type: 'goTo', page, offset }),
+    clearSelection: () => send({ type: 'clearSelection' }),
   }));
+
+  useEffect(() => {
+    currentHighlights.current = highlights;
+    send({ type: 'highlights', items: highlights });
+  }, [highlights]);
 
   useEffect(() => {
     send({ type: 'theme', background: palette.bg, mode: themeOf(palette) });
@@ -97,6 +124,7 @@ export const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
     const message = decodeViewerEvent(event.nativeEvent.data);
     if (!message) return;
     if (message.type === 'ready') {
+      send({ type: 'highlights', items: currentHighlights.current });
       setTimeout(() => dispatch({ type: 'loaded' }), 60);
     } else if (message.type === 'position') {
       callbacks.current.onPage(message.page, message.totalPages, message.offset);
@@ -105,6 +133,13 @@ export const PdfView = forwardRef<PdfViewHandle, Props>(function PdfView(
       if (zone === 'prev') send({ type: 'turn', delta: -1 });
       else if (zone === 'next') send({ type: 'turn', delta: 1 });
       else callbacks.current.onTap();
+    } else if (message.type === 'selection') {
+      const { page, start, end, text } = message;
+      callbacks.current.onSelection({ page, start, end, text });
+    } else if (message.type === 'selectionCleared') {
+      callbacks.current.onSelection(null);
+    } else if (message.type === 'highlightTap') {
+      callbacks.current.onHighlightTap(message.id);
     } else {
       callbacks.current.onError(message.message);
     }

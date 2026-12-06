@@ -54,6 +54,23 @@ body {
   filter: var(--filter, none);
   pointer-events: none;
 }
+.highlights {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  mix-blend-mode: var(--highlight-blend, multiply);
+}
+.highlight {
+  position: absolute;
+  inset: 0;
+  opacity: var(--highlight-opacity, 0.3);
+}
+.highlight > div {
+  position: absolute;
+  border-radius: 2px;
+  background: var(--highlight, #e4572e);
+}
 .textLayer {
   position: absolute;
   text-align: initial;
@@ -113,4 +130,7 @@ body {
   cursor: default;
   -webkit-user-select: none;
   user-select: none;
+}
+.textLayer.selecting .endOfContent {
+  top: 0;
 }

@@ -54,6 +54,12 @@ export function removeDownload(book: Pick<Book, 'id' | 'format'>): void {
   if (file.exists) file.delete();
 }
 
+export function removeDownloadsById(ids: readonly string[]): void {
+  ids.forEach((id) =>
+    (['PDF', 'EPUB'] as const).forEach((format) => removeDownload({ id, format })),
+  );
+}
+
 export function removeAllDownloads(): void {
   const dir = new Directory(Paths.document, 'books');
   if (dir.exists) dir.delete();

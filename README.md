@@ -12,6 +12,8 @@ Built with Expo (SDK 58), React Native, expo-router, Reanimated, pdf.js (bundled
 - **Book details.** The ⓘ on a cover (or a long press, or ⓘ in the reader) shows progress ("Page 42 of 412 · 30%"), when and where you last read, format, size and dates. Set the shelf, mark a book as finished, and rename, delete or remove the download behind "Edit details".
 - **Finishing books.** At the end of a book the reader offers to mark it as finished, with a small celebration.
 - **Stats.** A GitHub-style heatmap of pages read per day over the last 12 months, pages read, books finished, reading time and pages per hour for 7 days, 30 days, 12 months, this year or all time, plus a per-book breakdown.
+- **Quotes.** Select text in the reader (PDF or EPUB) and tap "Save quote". Saved quotes appear as highlights in the book, can have a note and are private to you. The quotes screen lists them all and links back into the book.
+- **Friends and loans.** Add friends by their exact username (request and accept) and browse their libraries. Ask to borrow a single book or a friend's whole library, including future books; the owner accepts, declines or revokes. Borrowers read with their own progress.
 - **Upload.** Add a PDF or EPUB from the Files app (the `+` button).
 - **Offline.** A book is downloaded the first time you open it and stays on the device. The library list is cached, so the app also opens offline.
 - **Reader.** PDFs page horizontally in portrait and scroll vertically at full width in landscape; PDF text can be selected and copied (long press), and the position is saved within the page (`page:12@0.375`). EPUBs are paginated. Tap the left or right third of the screen to turn pages. The position reads "Page 28 of 102 · 27%" (EPUB pages are epub.js locations, about 1600 characters each, so they match the web app). Tap the middle of the page to show or hide the controls. There is a scrubber for jumping, light / sepia / dark / auto themes, EPUB text size, and the screen stays on while you read.
@@ -40,6 +42,8 @@ npx expo run:android    # or: npm run android
 ```
 
 This runs `expo prebuild` behind the scenes, which generates the `ios/` and `android/` folders from `app.json` (Continuous Native Generation). Those folders are git-ignored. Don't edit them by hand; change `app.json` or the config plugins instead and rebuild.
+
+`expo-clipboard` is a native module: after pulling a version that adds it, rebuild the dev client (`npx expo run:ios|android` or a new EAS development build). Reloading Metro is not enough.
 
 After the first build, `npm start` starts Metro for the installed dev client.
 
@@ -90,6 +94,9 @@ src/
     _layout.tsx         fonts, providers, auth-guarded stack
     connect.tsx         server URL + sign in / register
     index.tsx           library
+    friends.tsx         friends and loans
+    friends/[id].tsx    a friend's library
+    quotes.tsx          saved quotes
     reader/[id].tsx     PDF/EPUB reader
   components/           UI (covers, cards, sheets, scrubber, reader views)
   lib/

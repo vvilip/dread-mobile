@@ -1,5 +1,12 @@
 import type { Book, Progress } from '../api/types';
-import { continueReading, filterBooks, localFileName, sortBooks, withProgress } from '../library';
+import {
+  continueReading,
+  filterBooks,
+  localFileName,
+  orphanedDownloads,
+  sortBooks,
+  withProgress,
+} from '../library';
 
 function book(id: string, overrides: Partial<Book> = {}): Book {
   return {
@@ -91,5 +98,17 @@ describe('localFileName', () => {
   it('derives the file extension from the format', () => {
     expect(localFileName(book('x'))).toBe('x.pdf');
     expect(localFileName(book('y', { format: 'EPUB' }))).toBe('y.epub');
+  });
+});
+
+describe('orphanedDownloads', () => {
+  it('lists downloaded ids that are no longer in the library', () => {
+    expect(orphanedDownloads(new Set(['a', 'gone', 'b']), [book('a'), book('b')])).toEqual([
+      'gone',
+    ]);
+  });
+
+  it('keeps everything when the library still has the books', () => {
+    expect(orphanedDownloads(new Set(['a']), [book('a')])).toEqual([]);
   });
 });

@@ -41,6 +41,9 @@ function Navigator() {
         <Stack.Protected guard={status === 'signedIn'}>
           <Stack.Screen name="index" />
           <Stack.Screen name="stats" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="friends" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="friends/[id]" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="quotes" options={{ animation: 'slide_from_right' }} />
           <Stack.Screen
             name="reader/[id]"
             options={{ animation: 'fade', gestureEnabled: true, fullScreenGestureEnabled: true }}

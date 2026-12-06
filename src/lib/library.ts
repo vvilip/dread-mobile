@@ -56,3 +56,11 @@ export function shelfCounts(books: readonly Book[]): Record<Shelf, number> {
   });
   return counts;
 }
+
+export function orphanedDownloads(
+  downloaded: ReadonlySet<string>,
+  books: readonly Book[],
+): string[] {
+  const known = new Set(books.map((b) => b.id));
+  return [...downloaded].filter((id) => !known.has(id));
+}

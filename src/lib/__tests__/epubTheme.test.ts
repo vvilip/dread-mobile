@@ -1,5 +1,5 @@
 import { dark, light, sepia } from '../../theme/tokens';
-import { epubTheme } from '../epubTheme';
+import { epubTheme, highlightStyle, highlightStyleScript } from '../epubTheme';
 
 const shape = (theme: Record<string, Record<string, string>>) =>
   Object.entries(theme).map(([selector, rules]) => [selector, Object.keys(rules).sort()]);
@@ -15,5 +15,22 @@ describe('epubTheme', () => {
       background: `${dark.bg} !important`,
       color: `${dark.ink} !important`,
     });
+  });
+});
+
+describe('highlightStyle', () => {
+  it('multiplies a soft accent tint over light pages', () => {
+    expect(highlightStyle(light)).toEqual({ color: light.accent, opacity: 0.3, blend: 'multiply' });
+    expect(highlightStyle(sepia)).toEqual({ color: sepia.accent, opacity: 0.3, blend: 'multiply' });
+  });
+
+  it('screens the tint over dark pages so it stays visible', () => {
+    expect(highlightStyle(dark)).toEqual({ color: dark.accent, opacity: 0.42, blend: 'screen' });
+  });
+
+  it('builds a script that applies the blend mode to epub highlights', () => {
+    const script = highlightStyleScript(highlightStyle(dark));
+    expect(script).toContain('.epubjs-hl{mix-blend-mode:screen !important}');
+    expect(script.trim().endsWith('true;')).toBe(true);
   });
 });

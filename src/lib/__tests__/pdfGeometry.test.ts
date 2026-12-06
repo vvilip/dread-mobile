@@ -5,6 +5,7 @@ import {
   scrollTargetFor,
   layoutIsCurrent,
   pagedPosition,
+  selectionScrollCorrection,
   type PageBox,
 } from '../pdfGeometry';
 
@@ -95,5 +96,25 @@ describe('layoutIsCurrent', () => {
 
   it('rejects measurements taken mid-rotation', () => {
     expect(layoutIsCurrent({ width: 390, height: 844 }, { width: 844, height: 844 })).toBe(false);
+  });
+});
+
+describe('selectionScrollCorrection', () => {
+  it('leaves the scroller alone while nothing is selected', () => {
+    expect(selectionScrollCorrection(null, 3 * 390, 390)).toBeNull();
+  });
+
+  it('leaves the scroller alone while it still shows the locked page', () => {
+    expect(selectionScrollCorrection(20, 19 * 390, 390)).toBeNull();
+    expect(selectionScrollCorrection(20, 19 * 390 + 0.5, 390)).toBeNull();
+  });
+
+  it('snaps back when a selection drags the scroller to another page', () => {
+    expect(selectionScrollCorrection(20, 0, 390)).toBe(19 * 390);
+    expect(selectionScrollCorrection(20, 20 * 390, 390)).toBe(19 * 390);
+  });
+
+  it('snaps back from a partial auto-scroll toward the next page', () => {
+    expect(selectionScrollCorrection(20, 19 * 390 + 40, 390)).toBe(19 * 390);
   });
 });

@@ -2,16 +2,18 @@ import {
   Reader,
   ReaderProvider,
   useReader,
+  type Annotation,
   type Location,
   type Theme,
 } from '@epubjs-react-native/core';
 import { useFileSystem } from '@epubjs-react-native/expo-file-system';
-import { forwardRef, useEffect, useImperativeHandle } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { epubTheme } from '../../lib/epubTheme';
+import { epubTheme, highlightStyle, highlightStyleScript } from '../../lib/epubTheme';
 import { epubPages } from '../../lib/labels';
-import { TapZones } from './TapZones';
+import type { EpubHighlight } from '../../lib/quotes';
+import { TapZones, type TapZonesHandle } from './TapZones';
 import type { Palette } from '../../theme/tokens';
 
 export type EpubViewHandle = {
@@ -24,6 +26,10 @@ type Props = {
   initialCfi: string | undefined;
   palette: Palette;
   fontSize: number;
+  highlights: EpubHighlight[];
+  onSaveQuote: (cfiRange: string, text: string) => void;
+  onCopy: (text: string) => void;
+  onHighlightPress: (id: string) => void;
   onLocation: (
     cfi: string,
     percentage: number,
@@ -35,6 +41,31 @@ type Props = {
 
 const themeFor = (palette: Palette): Theme => epubTheme(palette);
 
+const SELECTION_WATCH = `(function(){
+  if (window.__dreadSelectionWatch) return;
+  window.__dreadSelectionWatch = true;
+  var active = false;
+  function bind(contents) {
+    var doc = contents && contents.document;
+    if (!doc || doc.__dreadSelection) return;
+    doc.__dreadSelection = true;
+    doc.addEventListener('selectionchange', function () {
+      var selection = contents.window.getSelection();
+      var next = !!selection && selection.rangeCount > 0 && !selection.isCollapsed;
+      if (next === active) return;
+      active = next;
+      window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'dreadSelection', active: next }));
+    });
+  }
+  rendition.getContents().forEach(bind);
+  rendition.hooks.content.register(bind);
+})();
+true;`;
+
+const HIGHLIGHT_TAP_GRACE_MS = 150;
+
+const asAnnotation = (cfiRange: string) => ({ type: 'highlight', cfiRange }) as Annotation;
+
 function percentageOf(location: Location, progress: number): number {
   const fromLocation = location.start.percentage;
   if (fromLocation > 0) return fromLocation;
@@ -42,12 +73,91 @@ function percentageOf(location: Location, progress: number): number {
 }
 
 const Inner = forwardRef<EpubViewHandle, Props>(function Inner(
-  { uri, initialCfi, palette, fontSize, onLocation, onTap, onError },
+  {
+    uri,
+    initialCfi,
+    palette,
+    fontSize,
+    highlights,
+    onSaveQuote,
+    onCopy,
+    onHighlightPress,
+    onLocation,
+    onTap,
+    onError,
+  },
   ref,
 ) {
   const { width, height } = useWindowDimensions();
-  const { goToLocation, goNext, goPrevious, changeTheme, changeFontSize, injectJavascript } =
-    useReader();
+  const {
+    goToLocation,
+    goNext,
+    goPrevious,
+    changeTheme,
+    changeFontSize,
+    injectJavascript,
+    addAnnotation,
+    removeAnnotation,
+  } = useReader();
+  const theme = useMemo(() => themeFor(palette), [palette]);
+  const tint = useMemo(() => highlightStyle(palette), [palette]);
+  const [selecting, setSelecting] = useState(false);
+  const selectingRef = useRef(false);
+  const [renders, setRenders] = useState(0);
+  const applied = useRef(new Map<string, string>());
+  const tapZones = useRef<TapZonesHandle>(null);
+  const actions = useRef({ onSaveQuote, onCopy, onHighlightPress });
+
+  useEffect(() => {
+    actions.current = { onSaveQuote, onCopy, onHighlightPress };
+  }, [onSaveQuote, onCopy, onHighlightPress]);
+
+  const markSelecting = (active: boolean) => {
+    selectingRef.current = active;
+    setSelecting(active);
+  };
+
+  const menuItems = useMemo(
+    () => [
+      {
+        key: 'save-quote',
+        label: 'Save quote',
+        action: (cfiRange: string, text: string) => {
+          actions.current.onSaveQuote(cfiRange, text);
+          return true;
+        },
+      },
+      {
+        key: 'copy',
+        label: 'Copy',
+        action: (_cfiRange: string, text: string) => {
+          actions.current.onCopy(text);
+          return true;
+        },
+      },
+    ],
+    [],
+  );
+
+  useEffect(() => {
+    if (renders === 0) return;
+    injectJavascript(highlightStyleScript(tint));
+    const wanted = new Map(highlights.map((h) => [h.cfi, h.id]));
+    for (const cfi of applied.current.keys()) {
+      if (!wanted.has(cfi)) removeAnnotation(asAnnotation(cfi));
+    }
+    for (const [cfi, id] of wanted) {
+      if (!applied.current.has(cfi)) {
+        addAnnotation(
+          'highlight',
+          cfi,
+          { quoteId: id },
+          { color: tint.color, opacity: tint.opacity },
+        );
+      }
+    }
+    applied.current = wanted;
+  }, [renders, highlights, tint, injectJavascript, addAnnotation, removeAnnotation]);
 
   useImperativeHandle(
     ref,
@@ -62,27 +172,55 @@ const Inner = forwardRef<EpubViewHandle, Props>(function Inner(
   );
 
   useEffect(() => {
-    changeTheme(themeFor(palette));
-  }, [changeTheme, palette]);
+    changeTheme(theme);
+  }, [changeTheme, theme]);
 
   useEffect(() => {
     changeFontSize(`${fontSize}%`);
   }, [changeFontSize, fontSize]);
 
   return (
-    <TapZones onPrev={goPrevious} onNext={goNext} onCenter={onTap}>
+    <TapZones
+      ref={tapZones}
+      edgeDelayMs={highlights.length > 0 ? HIGHLIGHT_TAP_GRACE_MS : 0}
+      onPrev={goPrevious}
+      onNext={goNext}
+      onCenter={onTap}
+      blocked={() => selectingRef.current}
+    >
       <Reader
         src={uri}
         fileSystem={useFileSystem}
         width={width}
         height={height}
         initialLocation={initialCfi}
-        defaultTheme={themeFor(palette)}
+        defaultTheme={theme}
         flow="paginated"
-        enableSwipe
+        enableSwipe={!selecting}
+        menuItems={menuItems}
+        injectedJavascript={SELECTION_WATCH}
+        onWebViewMessage={(message: { type?: string; active?: unknown }) => {
+          if (message.type === 'dreadSelection') markSelecting(message.active === true);
+        }}
+        onPressAnnotation={(annotation) => {
+          const data = annotation.data as { quoteId?: unknown } | undefined;
+          const id =
+            typeof data?.quoteId === 'string'
+              ? data.quoteId
+              : applied.current.get(annotation.cfiRange);
+          if (!id) return;
+          tapZones.current?.cancel();
+          actions.current.onHighlightPress(id);
+        }}
         onDisplayError={onError}
-        onReady={() => changeFontSize(`${fontSize}%`)}
+        onReady={() => {
+          changeFontSize(`${fontSize}%`);
+          applied.current = new Map();
+          markSelecting(false);
+          setRenders((count) => count + 1);
+        }}
         onLocationChange={(totalLocations, location, progress) => {
+          if (selectingRef.current) markSelecting(false);
           onLocation(
             location.start.cfi,
             percentageOf(location, progress),

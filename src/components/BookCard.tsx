@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 
 import type { Book } from '../lib/api/types';
+import { borrowedFrom } from '../lib/social';
 import { fonts, spring } from '../theme/tokens';
 import { useTheme } from '../theme/ThemeProvider';
 import { BookCover } from './BookCover';
@@ -22,6 +23,7 @@ export function BookCard({ book, width, index, downloaded, onPress, onInfo }: Pr
   const { palette } = useTheme();
   const reduceMotion = useReducedMotion();
   const percentage = book.progress?.percentage ?? 0;
+  const lender = borrowedFrom(book);
 
   return (
     <Animated.View
@@ -77,6 +79,14 @@ export function BookCard({ book, width, index, downloaded, onPress, onInfo }: Pr
           <Text numberOfLines={1} style={[styles.author, { color: palette.muted }]}>
             {book.author}
           </Text>
+        ) : null}
+        {lender ? (
+          <View style={styles.lender}>
+            <Icon name="users" size={10} color={palette.muted} />
+            <Text numberOfLines={1} style={[styles.lenderText, { color: palette.muted }]}>
+              from {lender}
+            </Text>
+          </View>
         ) : null}
         {percentage > 0 && book.status !== 'DONE' ? (
           <ProgressBar
@@ -147,5 +157,7 @@ const styles = StyleSheet.create({
   formatText: { fontFamily: fonts.uiBold, fontSize: 9, letterSpacing: 0.6 },
   title: { fontFamily: fonts.uiBold, fontSize: 14, marginTop: 10, lineHeight: 18 },
   author: { fontFamily: fonts.ui, fontSize: 12, marginTop: 2 },
+  lender: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 },
+  lenderText: { fontFamily: fonts.uiMedium, fontSize: 11, flexShrink: 1 },
   progress: { marginTop: 8 },
 });

@@ -15,9 +15,22 @@ import {
 import { AppState } from 'react-native';
 
 import { ApiError, createApiClient, NetworkError, type ApiClient } from '../lib/api/client';
-import type { AuthResponse, Book, BookStatus, Progress } from '../lib/api/types';
-import { downloadedIds, removeAllDownloads, removeDownload } from '../lib/downloads';
-import { sortBooks, withProgress } from '../lib/library';
+import type {
+  AuthResponse,
+  Book,
+  BookStatus,
+  FriendsOverview,
+  Loan,
+  LoansOverview,
+  Progress,
+} from '../lib/api/types';
+import {
+  downloadedIds,
+  removeAllDownloads,
+  removeDownload,
+  removeDownloadsById,
+} from '../lib/downloads';
+import { orphanedDownloads, sortBooks, withProgress } from '../lib/library';
 import { readJson, writeJson } from '../lib/storage/kv';
 import { clearSession, loadSession, saveSession, type Session } from '../lib/storage/session';
 import type { ProgressQueue } from '../lib/sync/progressQueue';
@@ -47,6 +60,10 @@ type AppContextValue = {
   markDownloaded: (book: Book) => void;
   reportProgress: (bookId: string, progress: Progress) => void;
   onConflict: (bookId: string, listener: ConflictListener) => () => void;
+  friends: FriendsOverview | null;
+  loans: LoansOverview | null;
+  refreshSocial: () => Promise<LoansOverview | null>;
+  endLoan: (loan: Loan) => Promise<boolean>;
 };
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -75,6 +92,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [uploading, setUploading] = useState<number | null>(null);
+  const [friends, setFriends] = useState<FriendsOverview | null>(null);
+  const [loans, setLoans] = useState<LoansOverview | null>(null);
   const listeners = useRef(new Map<string, Set<ConflictListener>>());
   const syncRef = useRef<ProgressSync | null>(null);
 
@@ -106,6 +125,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSession(null);
     setBooks([]);
     setDownloaded(new Set());
+    setFriends(null);
+    setLoans(null);
     setStatus('signedOut');
     await current?.logout().catch(() => {});
   }, [api]);
@@ -122,9 +143,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [signOut, toast],
   );
 
+  const refreshSocial = useCallback(async () => {
+    if (!api) return null;
+    try {
+      const [nextFriends, nextLoans] = await Promise.all([api.listFriends(), api.listLoans()]);
+      setFriends(nextFriends);
+      setLoans(nextLoans);
+      return nextLoans;
+    } catch (e) {
+      handleAuthError(e);
+      return null;
+    }
+  }, [api, handleAuthError]);
+
   const refresh = useCallback(async () => {
     if (!api) return;
     setRefreshing(true);
+    void refreshSocial();
     try {
       await syncRef.current?.flush().catch(() => {});
       const fresh = await api.listBooks();
@@ -135,6 +170,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           fresh,
         ),
       );
+      removeDownloadsById(orphanedDownloads(downloadedIds(), fresh));
       setDownloaded(downloadedIds());
       setOnline(true);
     } catch (e) {
@@ -145,7 +181,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } finally {
       setRefreshing(false);
     }
-  }, [api, handleAuthError, session, toast, updateBooks]);
+  }, [api, handleAuthError, refreshSocial, session, toast, updateBooks]);
+
+  const endLoan = useCallback(
+    async (loan: Loan) => {
+      if (!api) return false;
+      try {
+        await api.deleteLoan(loan.id);
+        await refresh();
+        return true;
+      } catch (e) {
+        if (!handleAuthError(e)) toast(messageOf(e), 'error');
+        return false;
+      }
+    },
+    [api, handleAuthError, refresh, toast],
+  );
 
   useEffect(() => {
     void loadSession().then((s) => {
@@ -366,6 +417,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       markDownloaded,
       reportProgress,
       onConflict,
+      friends,
+      loans,
+      refreshSocial,
+      endLoan,
     }),
     [
       status,
@@ -387,6 +442,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       markDownloaded,
       reportProgress,
       onConflict,
+      friends,
+      loans,
+      refreshSocial,
+      endLoan,
     ],
   );
 

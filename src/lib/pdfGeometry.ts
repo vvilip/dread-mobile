@@ -53,3 +53,13 @@ export function pagedPosition(
 export function layoutIsCurrent(laidOut: Size, viewport: Size): boolean {
   return laidOut.width === viewport.width && laidOut.height === viewport.height;
 }
+
+export function selectionScrollCorrection(
+  lockedPage: number | null,
+  scrollLeft: number,
+  pageWidth: number,
+): number | null {
+  if (lockedPage === null) return null;
+  const target = (lockedPage - 1) * pageWidth;
+  return Math.abs(scrollLeft - target) > 1 ? target : null;
+}
