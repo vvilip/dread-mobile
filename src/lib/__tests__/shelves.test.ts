@@ -1,5 +1,5 @@
 import type { Book } from '../api/types';
-import { filterByShelf, shelfCounts } from '../library';
+import { defaultShelf, filterByShelf, shelfCounts } from '../library';
 
 const make = (id: string, status: Book['status']): Book => ({
   id,
@@ -33,5 +33,11 @@ describe('shelves', () => {
   it('treats books without status as planned', () => {
     const legacy = { ...make('e', 'PLANNED'), status: undefined } as unknown as Book;
     expect(filterByShelf([legacy], 'PLANNED')).toHaveLength(1);
+  });
+
+  it('opens on the reading shelf, or on all books when nothing is being read', () => {
+    expect(defaultShelf(books)).toBe('READING');
+    expect(defaultShelf([make('b', 'PLANNED'), make('c', 'DONE')])).toBe('all');
+    expect(defaultShelf([])).toBe('all');
   });
 });

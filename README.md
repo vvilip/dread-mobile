@@ -7,7 +7,7 @@ Built with Expo (SDK 58), React Native, expo-router, Reanimated, pdf.js (bundled
 ## Features
 
 - **Connect to your server.** Enter the server address, sign in, or create an account when the server has registration open.
-- **Library.** Cover grid (the server's cover, or a generated typographic one), a "Continue reading" card (tap anywhere on it), shelves (All · Reading · Planned · Done) with an animated switcher, and pull to refresh.
+- **Library.** Cover grid (the server's cover, or a generated typographic one), a "Continue reading" card (tap anywhere on it), shelves (All · Reading · Planned · Done; opens on Reading when you are reading something) with an animated switcher, and pull to refresh.
 - **Search.** The search button opens a centered overlay over a blurred library: recently read books when empty, live results with highlighted matches.
 - **Book details.** The ⓘ on a cover (or a long press, or ⓘ in the reader) shows progress ("Page 42 of 412 · 30%"), when and where you last read, format, size and dates. Set the shelf, mark a book as finished, and rename, delete or remove the download behind "Edit details".
 - **Finishing books.** At the end of a book the reader offers to mark it as finished, with a small celebration.

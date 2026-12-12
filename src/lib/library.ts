@@ -45,6 +45,10 @@ export type Shelf = 'all' | BookStatus;
 
 export const statusOf = (book: Book): BookStatus => book.status ?? 'PLANNED';
 
+export function defaultShelf(books: readonly Book[]): Shelf {
+  return books.some((b) => statusOf(b) === 'READING') ? 'READING' : 'all';
+}
+
 export function filterByShelf(books: readonly Book[], shelf: Shelf): Book[] {
   return shelf === 'all' ? [...books] : books.filter((b) => statusOf(b) === shelf);
 }

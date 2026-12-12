@@ -22,7 +22,13 @@ import { ShelfTabs } from '../components/ShelfTabs';
 import { Sheet } from '../components/Sheet';
 import { Button, MenuRow, Segmented } from '../components/ui';
 import type { Book } from '../lib/api/types';
-import { continueReading, filterByShelf, shelfCounts, type Shelf } from '../lib/library';
+import {
+  continueReading,
+  defaultShelf,
+  filterByShelf,
+  shelfCounts,
+  type Shelf,
+} from '../lib/library';
 import { pendingBadgeCount } from '../lib/social';
 import { useApp } from '../state/app';
 import { fonts, radius, spring, type ThemePreference } from '../theme/tokens';
@@ -55,7 +61,11 @@ export default function LibraryScreen() {
   const app = useApp();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const [shelf, setShelf] = useState<Shelf>('all');
+  const [chosenShelf, setShelf] = useState<Shelf | null>(null);
+  const shelf = chosenShelf ?? defaultShelf(app.books);
+  const uploadBook = async () => {
+    if (await app.upload()) setShelf('all');
+  };
   const [details, setDetails] = useState<Book | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -187,7 +197,7 @@ export default function LibraryScreen() {
           : 'Add a PDF or EPUB – it syncs to your server and every device you sign in on.'}
       </Text>
       {emptyShelf ? null : (
-        <Button label="Add a book" icon="plus" onPress={() => void app.upload()} />
+        <Button label="Add a book" icon="plus" onPress={() => void uploadBook()} />
       )}
     </Animated.View>
   );
@@ -247,7 +257,7 @@ export default function LibraryScreen() {
           style={[styles.fabWrap, { bottom: insets.bottom + 24 }]}
         >
           <PressableScale
-            onPress={() => void app.upload()}
+            onPress={() => void uploadBook()}
             pressedScale={0.9}
             accessibilityLabel="Add a book"
             style={[styles.fab, { backgroundColor: palette.accent }]}

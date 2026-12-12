@@ -52,7 +52,7 @@ type AppContextValue = {
   signIn: (serverUrl: string, auth: AuthResponse) => Promise<void>;
   signOut: () => Promise<void>;
   refresh: () => Promise<void>;
-  upload: () => Promise<void>;
+  upload: () => Promise<boolean>;
   rename: (book: Book, title: string, author: string | null) => Promise<void>;
   changeStatus: (book: Book, status: BookStatus) => Promise<Book | null>;
   remove: (book: Book) => Promise<void>;
@@ -256,13 +256,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const upload = useCallback(async () => {
-    if (!api) return;
+    if (!api) return false;
     const picked = await DocumentPicker.getDocumentAsync({
       type: ['application/pdf', 'application/epub+zip'],
       copyToCacheDirectory: true,
       multiple: false,
     });
-    if (picked.canceled || !picked.assets[0]) return;
+    if (picked.canceled || !picked.assets[0]) return false;
     const asset = picked.assets[0];
     const isEpub = asset.name.toLowerCase().endsWith('.epub');
     setUploading(0);
@@ -289,8 +289,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           : `Added “${book.title}”`,
         'success',
       );
+      return true;
     } catch (e) {
       if (!handleAuthError(e)) toast(messageOf(e), 'error');
+      return false;
     } finally {
       setUploading(null);
     }
