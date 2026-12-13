@@ -33,7 +33,14 @@ import { Sheet } from '../../components/Sheet';
 import { Button, Segmented } from '../../components/ui';
 import { NetworkError } from '../../lib/api/client';
 import type { Book, Progress, Quote } from '../../lib/api/types';
-import { downloadBook, isDownloaded, localFile } from '../../lib/downloads';
+import {
+  downloadBook,
+  isDownloaded,
+  localFile,
+  savedEpubLocations,
+  saveEpubLocations,
+} from '../../lib/downloads';
+import { settleEpubPosition } from '../../lib/epubPosition';
 import { positionLabel } from '../../lib/labels';
 import { formatPdfAnchor, parseQuoteAnchor, type QuoteAnchor } from '../../lib/quoteAnchor';
 import { epubHighlights, newQuote, pdfHighlights, withoutQuote, withQuote } from '../../lib/quotes';
@@ -47,7 +54,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 
 type Phase =
   | { kind: 'preparing'; download: number | null }
-  | { kind: 'ready'; uri: string; initial: Progress | null }
+  | { kind: 'ready'; uri: string; initial: Progress | null; locations: string[] | null }
   | { kind: 'error'; message: string };
 
 const deviceName = Device.modelName ?? Device.deviceName ?? 'Phone';
@@ -137,6 +144,10 @@ function ReaderFor({ book, target }: { book: Book; target: QuoteAnchor | null })
   const [position, setPosition] = useState<Position>(() =>
     positionFrom(book.progress, book.pageCount),
   );
+  const positionRef = useRef(position);
+  useEffect(() => {
+    positionRef.current = position;
+  }, [position]);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [finishDismissed, setFinishDismissed] = useState(book.status === 'DONE');
   const [preview, setPreview] = useState<number | null>(null);
@@ -173,12 +184,13 @@ function ReaderFor({ book, target }: { book: Book; target: QuoteAnchor | null })
           app.markDownloaded(book);
           uri = file.uri;
         }
+        const locations = book.format === 'EPUB' ? await savedEpubLocations(book) : null;
         if (cancelled) return;
         if (initial) {
           lastLocator.current = initial.locator;
           setPosition(positionFrom(initial, book.pageCount));
         }
-        setPhase({ kind: 'ready', uri, initial });
+        setPhase({ kind: 'ready', uri, initial, locations });
       } catch (e) {
         if (book.owner) void app.refresh();
         if (!cancelled) {
@@ -354,12 +366,9 @@ function ReaderFor({ book, target }: { book: Book; target: QuoteAnchor | null })
       if (lastLocator.current !== null && lastLocator.current !== cfi) {
         void Haptics.selectionAsync();
       }
-      setPosition({
-        fraction: percentage,
-        page: pages?.page ?? null,
-        totalPages: pages?.totalPages ?? null,
-      });
-      report(cfi, percentage, pages?.page ?? null, pages?.totalPages ?? null);
+      const settled = settleEpubPosition({ percentage, pages }, positionRef.current);
+      setPosition(settled);
+      report(cfi, settled.fraction, settled.page, settled.totalPages);
     },
     [report],
   );
@@ -448,6 +457,10 @@ function ReaderFor({ book, target }: { book: Book; target: QuoteAnchor | null })
               ref={epubRef}
               uri={phase.uri}
               initialCfi={initialEpubCfi(phase.initial, target)}
+              initialLocations={phase.locations}
+              onLocationsReady={(locations) =>
+                void saveEpubLocations(book, locations).catch(() => undefined)
+              }
               palette={palette}
               fontSize={epubFontSize}
               highlights={epubMarks}

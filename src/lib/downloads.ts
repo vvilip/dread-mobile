@@ -2,6 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 
 import type { ApiClient } from './api/client';
 import type { Book } from './api/types';
+import { parseEpubLocations } from './epubPosition';
 import { localFileName } from './library';
 
 function booksDir(): Directory {
@@ -12,6 +13,24 @@ function booksDir(): Directory {
 
 export function localFile(book: Pick<Book, 'id' | 'format'>): File {
   return new File(booksDir(), localFileName(book));
+}
+
+function epubLocationsFile(book: Pick<Book, 'id'>): File {
+  const dir = new Directory(Paths.document, 'epub-locations');
+  if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
+  return new File(dir, `${book.id}.json`);
+}
+
+export async function savedEpubLocations(book: Pick<Book, 'id'>): Promise<string[] | null> {
+  const file = epubLocationsFile(book);
+  return file.exists ? parseEpubLocations(await file.text()) : null;
+}
+
+export async function saveEpubLocations(
+  book: Pick<Book, 'id'>,
+  locations: readonly string[],
+): Promise<void> {
+  if (locations.length > 0) await epubLocationsFile(book).write(JSON.stringify(locations));
 }
 
 export function isDownloaded(book: Pick<Book, 'id' | 'format'>): boolean {
@@ -52,6 +71,8 @@ export async function downloadBook(
 export function removeDownload(book: Pick<Book, 'id' | 'format'>): void {
   const file = localFile(book);
   if (file.exists) file.delete();
+  const locations = epubLocationsFile(book);
+  if (locations.exists) locations.delete();
 }
 
 export function removeDownloadsById(ids: readonly string[]): void {
@@ -61,6 +82,7 @@ export function removeDownloadsById(ids: readonly string[]): void {
 }
 
 export function removeAllDownloads(): void {
-  const dir = new Directory(Paths.document, 'books');
-  if (dir.exists) dir.delete();
+  [new Directory(Paths.document, 'books'), new Directory(Paths.document, 'epub-locations')].forEach(
+    (dir) => dir.exists && dir.delete(),
+  );
 }

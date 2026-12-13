@@ -24,6 +24,8 @@ export type EpubViewHandle = {
 type Props = {
   uri: string;
   initialCfi: string | undefined;
+  initialLocations: string[] | null;
+  onLocationsReady: (locations: string[]) => void;
   palette: Palette;
   fontSize: number;
   highlights: EpubHighlight[];
@@ -76,6 +78,8 @@ const Inner = forwardRef<EpubViewHandle, Props>(function Inner(
   {
     uri,
     initialCfi,
+    initialLocations,
+    onLocationsReady,
     palette,
     fontSize,
     highlights,
@@ -194,6 +198,8 @@ const Inner = forwardRef<EpubViewHandle, Props>(function Inner(
         width={width}
         height={height}
         initialLocation={initialCfi}
+        initialLocations={initialLocations ?? undefined}
+        onLocationsReady={(_key, locations) => onLocationsReady(locations)}
         defaultTheme={theme}
         flow="paginated"
         enableSwipe={!selecting}
