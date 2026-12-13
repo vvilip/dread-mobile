@@ -141,6 +141,21 @@ describe('api client', () => {
     });
   });
 
+  it('loads shared EPUB locations, or null when none are shared', async () => {
+    const locations = ['epubcfi(/6/2!/4/1:0)'];
+    const { api, calls } = client([json(200, locations), json(404, { error: 'not found' })]);
+    await expect(api.getLocations('b1')).resolves.toEqual(locations);
+    await expect(api.getLocations('b1')).resolves.toBeNull();
+    expect(calls[0]?.url).toBe('https://srv/api/books/b1/locations');
+  });
+
+  it('shares EPUB locations', async () => {
+    const { api, calls } = client([new Response(null, { status: 204 })]);
+    await api.putLocations('b1', ['epubcfi(/6/2!/4/1:0)']);
+    expect(calls[0]?.init.method).toBe('PUT');
+    expect(calls[0]?.init.body).toBe(JSON.stringify(['epubcfi(/6/2!/4/1:0)']));
+  });
+
   it('patches book metadata and deletes books', async () => {
     const { api, calls } = client([
       json(200, { ...book, title: 'Dune Messiah' }),

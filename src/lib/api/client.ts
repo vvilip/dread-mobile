@@ -165,6 +165,18 @@ export function createApiClient({ baseUrl, getToken, fetch: doFetch = fetch }: A
       return (await response.json()) as Progress;
     },
 
+    async getLocations(id: string): Promise<string[] | null> {
+      const response = await send(`/books/${id}/locations`);
+      if (response.status === 404) return null;
+      if (!response.ok) throw await failure(response);
+      return (await response.json()) as string[];
+    },
+
+    async putLocations(id: string, locations: readonly string[]): Promise<void> {
+      const response = await send(`/books/${id}/locations`, { method: 'PUT', body: locations });
+      if (!response.ok) throw await failure(response);
+    },
+
     async putProgress(id: string, progress: Progress): Promise<PutProgressResult> {
       const response = await send(`/books/${id}/progress`, { method: 'PUT', body: progress });
       if (response.status === 409) {

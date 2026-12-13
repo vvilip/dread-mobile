@@ -11,6 +11,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { epubTheme, highlightStyle, highlightStyleScript } from '../../lib/epubTheme';
+import { estimatedPercentage, locationsList, sectionAt } from '../../lib/epubPosition';
 import { epubPages } from '../../lib/labels';
 import type { EpubHighlight } from '../../lib/quotes';
 import { TapZones, type TapZonesHandle } from './TapZones';
@@ -34,7 +35,7 @@ type Props = {
   onHighlightPress: (id: string) => void;
   onLocation: (
     cfi: string,
-    percentage: number,
+    percentage: number | null,
     pages: { page: number; totalPages: number } | null,
   ) => void;
   onTap: () => void;
@@ -65,6 +66,11 @@ const SELECTION_WATCH = `(function(){
 true;`;
 
 const HIGHLIGHT_TAP_GRACE_MS = 150;
+
+const REPORT_SECTIONS = `window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'dreadSections', count: book.spine.length })); true;`;
+
+const seekScript = (fraction: number, section: number | null) =>
+  `(function(){var cfi=book.locations.length()?book.locations.cfiFromPercentage(${fraction}):null;if(cfi){rendition.display(cfi);return;}var section=${section === null ? 'null' : section}!==null?book.spine.get(${section ?? 0}):null;if(section){rendition.display(section.href);}})(); true;`;
 
 const asAnnotation = (cfiRange: string) => ({ type: 'highlight', cfiRange }) as Annotation;
 
@@ -109,6 +115,7 @@ const Inner = forwardRef<EpubViewHandle, Props>(function Inner(
   const selectingRef = useRef(false);
   const [renders, setRenders] = useState(0);
   const applied = useRef(new Map<string, string>());
+  const sections = useRef(0);
   const tapZones = useRef<TapZonesHandle>(null);
   const actions = useRef({ onSaveQuote, onCopy, onHighlightPress });
 
@@ -169,7 +176,7 @@ const Inner = forwardRef<EpubViewHandle, Props>(function Inner(
       goToLocation,
       goToFraction: (fraction: number) =>
         injectJavascript(
-          `(function(){var cfi=book.locations.cfiFromPercentage(${fraction});if(cfi){rendition.display(cfi);}})(); true;`,
+          seekScript(fraction, sections.current > 0 ? sectionAt(fraction, sections.current) : null),
         ),
     }),
     [goToLocation, injectJavascript],
@@ -198,15 +205,24 @@ const Inner = forwardRef<EpubViewHandle, Props>(function Inner(
         width={width}
         height={height}
         initialLocation={initialCfi}
-        initialLocations={initialLocations ?? undefined}
-        onLocationsReady={(_key, locations) => onLocationsReady(locations)}
+        // The reader pastes this value verbatim into its WebView script, so it has to be JSON text.
+        initialLocations={
+          initialLocations ? (JSON.stringify(initialLocations) as unknown as string[]) : undefined
+        }
+        onLocationsReady={(_key, locations) => {
+          const list = locationsList(locations);
+          if (list) onLocationsReady(list);
+        }}
         defaultTheme={theme}
         flow="paginated"
         enableSwipe={!selecting}
         menuItems={menuItems}
         injectedJavascript={SELECTION_WATCH}
-        onWebViewMessage={(message: { type?: string; active?: unknown }) => {
+        onWebViewMessage={(message: { type?: string; active?: unknown; count?: unknown }) => {
           if (message.type === 'dreadSelection') markSelecting(message.active === true);
+          if (message.type === 'dreadSections' && typeof message.count === 'number') {
+            sections.current = message.count;
+          }
         }}
         onPressAnnotation={(annotation) => {
           const data = annotation.data as { quoteId?: unknown } | undefined;
@@ -220,6 +236,7 @@ const Inner = forwardRef<EpubViewHandle, Props>(function Inner(
         }}
         onDisplayError={onError}
         onReady={() => {
+          injectJavascript(REPORT_SECTIONS);
           changeFontSize(`${fontSize}%`);
           applied.current = new Map();
           markSelecting(false);
@@ -227,10 +244,18 @@ const Inner = forwardRef<EpubViewHandle, Props>(function Inner(
         }}
         onLocationChange={(totalLocations, location, progress) => {
           if (selectingRef.current) markSelecting(false);
+          const pages = epubPages(totalLocations, location.start.location);
           onLocation(
             location.start.cfi,
-            percentageOf(location, progress),
-            epubPages(totalLocations, location.start.location),
+            pages
+              ? percentageOf(location, progress)
+              : estimatedPercentage({
+                  section: location.start.index,
+                  sections: sections.current,
+                  page: location.start.displayed.page,
+                  pages: location.start.displayed.total,
+                }),
+            pages,
           );
         }}
         renderLoadingFileComponent={() => (
