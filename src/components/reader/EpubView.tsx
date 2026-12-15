@@ -12,6 +12,7 @@ import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from 'react-
 
 import { epubTheme, highlightStyle, highlightStyleScript } from '../../lib/epubTheme';
 import { estimatedPercentage, locationsList, sectionAt } from '../../lib/epubPosition';
+import { EPUB_SELECTION_GUARD } from '../../lib/epubSelectionGuard';
 import { epubPages } from '../../lib/labels';
 import type { EpubHighlight } from '../../lib/quotes';
 import { TapZones, type TapZonesHandle } from './TapZones';
@@ -62,6 +63,26 @@ const SELECTION_WATCH = `(function(){
   }
   rendition.getContents().forEach(bind);
   rendition.hooks.content.register(bind);
+})();
+(function(){
+  if (window.__dreadSelectionGuard) return;
+  window.__dreadSelectionGuard = true;
+  ${EPUB_SELECTION_GUARD}
+  function onVisiblePage(contents) {
+    return function (rect) {
+      var frame = contents.window.frameElement;
+      var left = frame ? frame.getBoundingClientRect().left : 0;
+      return left + rect.left >= -2 && left + rect.right <= window.innerWidth + 2;
+    };
+  }
+  function guard(contents) {
+    var doc = contents && contents.document;
+    if (!doc || doc.__dreadSelectionGuard) return;
+    doc.__dreadSelectionGuard = true;
+    installSelectionGuard(doc, onVisiblePage(contents));
+  }
+  rendition.getContents().forEach(guard);
+  rendition.hooks.content.register(guard);
 })();
 true;`;
 
