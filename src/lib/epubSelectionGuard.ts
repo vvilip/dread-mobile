@@ -18,3 +18,32 @@ export const EPUB_SELECTION_GUARD = `function installSelectionGuard(doc, inside)
     }
   });
 }`;
+
+export const EPUB_PAGE_SNAP = `function snapTarget(left, pageLeft, delta) {
+  if (!delta) return null;
+  var offset = Math.abs(left - pageLeft) % delta;
+  if (offset < 2 || delta - offset < 2) return null;
+  return pageLeft;
+}
+function installPageSnap(rendition) {
+  var manager = rendition.manager;
+  var container = manager && manager.container;
+  if (!container) return;
+  var pageLeft = container.scrollLeft;
+  var resizing = false;
+  rendition.on('resized', function () {
+    resizing = true;
+  });
+  rendition.on('relocated', function () {
+    resizing = false;
+    pageLeft = container.scrollLeft;
+  });
+  container.addEventListener('scroll', function () {
+    if (resizing) return;
+    var target = snapTarget(container.scrollLeft, pageLeft, manager.layout && manager.layout.delta);
+    if (target !== null) container.scrollLeft = target;
+  });
+  window.addEventListener('scroll', function () {
+    if (window.scrollX !== 0 || window.scrollY !== 0) window.scrollTo(0, 0);
+  });
+}`;

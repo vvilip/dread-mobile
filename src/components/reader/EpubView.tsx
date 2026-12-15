@@ -12,7 +12,7 @@ import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from 'react-
 
 import { epubTheme, highlightStyle, highlightStyleScript } from '../../lib/epubTheme';
 import { estimatedPercentage, locationsList, sectionAt } from '../../lib/epubPosition';
-import { EPUB_SELECTION_GUARD } from '../../lib/epubSelectionGuard';
+import { EPUB_PAGE_SNAP, EPUB_SELECTION_GUARD } from '../../lib/epubSelectionGuard';
 import { epubPages } from '../../lib/labels';
 import type { EpubHighlight } from '../../lib/quotes';
 import { TapZones, type TapZonesHandle } from './TapZones';
@@ -83,6 +83,12 @@ const SELECTION_WATCH = `(function(){
   }
   rendition.getContents().forEach(guard);
   rendition.hooks.content.register(guard);
+})();
+(function(){
+  if (window.__dreadPageSnap) return;
+  window.__dreadPageSnap = true;
+  ${EPUB_PAGE_SNAP}
+  installPageSnap(rendition);
 })();
 true;`;
 

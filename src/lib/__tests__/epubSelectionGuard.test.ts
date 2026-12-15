@@ -1,4 +1,4 @@
-import { EPUB_SELECTION_GUARD } from '../epubSelectionGuard';
+import { EPUB_PAGE_SNAP, EPUB_SELECTION_GUARD } from '../epubSelectionGuard';
 
 type Rect = { left: number; right: number; width: number };
 type Selection = {
@@ -84,5 +84,26 @@ describe('EPUB selection guard', () => {
     clear();
     select(['b', 0], ['chapter-start', 0], [rect(-400)]);
     expect(selection.setBaseAndExtent).not.toHaveBeenCalled();
+  });
+});
+
+type Snap = (left: number, pageLeft: number, delta: number) => number | null;
+
+const snapTarget = new Function(`${EPUB_PAGE_SNAP}; return snapTarget;`)() as Snap;
+
+describe('EPUB page snap', () => {
+  it('pulls a half-scrolled page back onto the current page', () => {
+    expect(snapTarget(2160 - 540, 2160, 1080)).toBe(2160);
+    expect(snapTarget(2160 + 300, 2160, 1080)).toBe(2160);
+  });
+
+  it('leaves whole page turns alone', () => {
+    expect(snapTarget(3240, 2160, 1080)).toBeNull();
+    expect(snapTarget(0, 2160, 1080)).toBeNull();
+    expect(snapTarget(2161, 2160, 1080)).toBeNull();
+  });
+
+  it('does nothing before the page width is known', () => {
+    expect(snapTarget(500, 0, 0)).toBeNull();
   });
 });
