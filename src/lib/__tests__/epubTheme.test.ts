@@ -6,15 +6,19 @@ const shape = (theme: Record<string, Record<string, string>>) =>
 
 describe('epubTheme', () => {
   it('sets the same selectors and properties for every palette so a later theme fully overrides an earlier one', () => {
-    expect(shape(epubTheme(light))).toEqual(shape(epubTheme(dark)));
-    expect(shape(epubTheme(sepia))).toEqual(shape(epubTheme(dark)));
+    expect(shape(epubTheme(light, 100))).toEqual(shape(epubTheme(dark, 100)));
+    expect(shape(epubTheme(sepia, 100))).toEqual(shape(epubTheme(dark, 100)));
   });
 
   it('forces background and text colors', () => {
-    expect(epubTheme(dark).body).toMatchObject({
+    expect(epubTheme(dark, 100).body).toMatchObject({
       background: `${dark.bg} !important`,
       color: `${dark.ink} !important`,
     });
+  });
+
+  it('lays out the first page in the reader font size so opening a book does not reflow it away from the saved spot', () => {
+    expect(epubTheme(light, 120).body?.['font-size']).toBe('120%');
   });
 });
 

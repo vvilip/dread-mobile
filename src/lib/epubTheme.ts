@@ -2,9 +2,10 @@ import { dark, type Palette } from '../theme/tokens';
 
 export type EpubThemeRules = Record<string, Record<string, string>>;
 
-export function epubTheme(palette: Palette): EpubThemeRules {
+export function epubTheme(palette: Palette, fontSize: number): EpubThemeRules {
   return {
     body: {
+      'font-size': `${fontSize}%`,
       background: `${palette.bg} !important`,
       color: `${palette.ink} !important`,
       'font-family': 'Georgia, "Iowan Old Style", serif',

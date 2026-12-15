@@ -20,6 +20,19 @@ function memoryStore(initial: ProgressQueue = {}) {
   };
 }
 
+function storageStore() {
+  let raw = '{}';
+  return {
+    load: async () => JSON.parse(raw) as ProgressQueue,
+    save: async (q: ProgressQueue) => {
+      raw = JSON.stringify(q);
+    },
+    get value() {
+      return JSON.parse(raw) as ProgressQueue;
+    },
+  };
+}
+
 const saved: PutProgress = async (_id, progress) => ({ status: 'saved', progress });
 
 async function settle() {
@@ -121,5 +134,23 @@ describe('progress sync', () => {
     await Promise.all([first, second]);
 
     expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  it('empties the stored queue once the server took a position, like it does with real device storage', async () => {
+    const put = jest.fn(saved);
+    const store = storageStore();
+    const sync = createProgressSync({ put, store, debounceMs: 1500 });
+
+    sync.report('b1', { ...p('cfi:jump', '2026-11-25T10:00:00.000Z'), jumped: true });
+    jest.advanceTimersByTime(1500);
+    await settle();
+    expect(store.value).toEqual({});
+
+    sync.report('b1', p('cfi:turned', '2026-11-25T10:00:30.000Z'));
+    jest.advanceTimersByTime(1500);
+    await settle();
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(put.mock.calls[1]?.[1].jumped).toBeUndefined();
+    expect(store.value).toEqual({});
   });
 });

@@ -28,6 +28,7 @@ import { EpubView, type EpubViewHandle } from '../../components/reader/EpubView'
 import { FinishCard } from '../../components/reader/FinishCard';
 import { PdfView, type PdfSelection, type PdfViewHandle } from '../../components/reader/PdfView';
 import { Scrubber } from '../../components/Scrubber';
+import { edgeControlInset } from '../../lib/edges';
 import { createLiveSeeker } from '../../lib/liveSeek';
 import { Sheet } from '../../components/Sheet';
 import { Button, Segmented } from '../../components/ui';
@@ -170,6 +171,7 @@ function ReaderFor({ book, target }: { book: Book; target: QuoteAnchor | null })
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [openQuote, setOpenQuote] = useState<Quote | null>(null);
   const [pdfSelection, setPdfSelection] = useState<PdfSelection | null>(null);
+  const [epubSelecting, setEpubSelecting] = useState(false);
   const [savingQuote, setSavingQuote] = useState(false);
   const epubRef = useRef<EpubViewHandle>(null);
   const lastLocator = useRef<string | null>(book.progress?.locator ?? null);
@@ -483,6 +485,7 @@ function ReaderFor({ book, target }: { book: Book; target: QuoteAnchor | null })
               onHighlightPress={quoteById}
               onLocation={onEpubLocation}
               onTap={toggleChrome}
+              onSelecting={setEpubSelecting}
               onError={(message) => setPhase({ kind: 'error', message })}
             />
           )}
@@ -622,6 +625,40 @@ function ReaderFor({ book, target }: { book: Book; target: QuoteAnchor | null })
         </Animated.View>
       ) : null}
 
+      {epubSelecting ? (
+        <Animated.View
+          entering={FadeIn.duration(duration.fast)}
+          exiting={FadeOut.duration(duration.fast)}
+          style={[
+            styles.saveQuote,
+            styles.selectionBar,
+            { bottom: insets.bottom + (chromeShown ? 96 : 24) },
+          ]}
+        >
+          <PressableScale
+            onPress={() => epubRef.current?.takeSelection('copy')}
+            accessibilityRole="button"
+            accessibilityLabel="Copy"
+            style={[styles.saveQuoteButton, { backgroundColor: palette.ink }]}
+          >
+            <Icon name="copy" size={16} color={palette.bg} />
+            <Text style={[styles.saveQuoteText, { color: palette.bg }]}>Copy</Text>
+          </PressableScale>
+          <PressableScale
+            onPress={() => epubRef.current?.takeSelection('quote')}
+            disabled={savingQuote}
+            accessibilityRole="button"
+            accessibilityLabel="Save quote"
+            style={[styles.saveQuoteButton, { backgroundColor: palette.ink }]}
+          >
+            <Icon name="bookmark" size={16} color={palette.bg} />
+            <Text style={[styles.saveQuoteText, { color: palette.bg }]}>
+              {savingQuote ? 'Saving…' : 'Save quote'}
+            </Text>
+          </PressableScale>
+        </Animated.View>
+      ) : null}
+
       <BookDetails book={detailsOpen ? book : null} onClose={() => setDetailsOpen(false)} />
 
       <QuoteSheet
@@ -716,12 +753,13 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    paddingHorizontal: 22,
+    paddingHorizontal: edgeControlInset,
     paddingTop: 6,
   },
   bottomRow: { flexDirection: 'row', justifyContent: 'center' },
   positionText: { fontFamily: fonts.uiMedium, fontSize: 12 },
   saveQuote: { position: 'absolute', alignSelf: 'center' },
+  selectionBar: { flexDirection: 'row', gap: 10 },
   saveQuoteButton: {
     flexDirection: 'row',
     alignItems: 'center',

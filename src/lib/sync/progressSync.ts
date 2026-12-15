@@ -19,6 +19,9 @@ export type ProgressSyncOptions = {
 
 export type ProgressSync = ReturnType<typeof createProgressSync>;
 
+const sameProgress = (a: Progress | undefined, b: Progress | undefined) =>
+  !!a && !!b && a.locator === b.locator && a.updatedAt === b.updatedAt;
+
 export function createProgressSync({
   put,
   store,
@@ -48,7 +51,7 @@ export function createProgressSync({
     const latest = await store.load();
     let next: ProgressQueue = { ...latest };
     for (const bookId of Object.keys(queue)) {
-      if (!(bookId in result.remaining) && latest[bookId] === queue[bookId]) {
+      if (!(bookId in result.remaining) && sameProgress(latest[bookId], queue[bookId])) {
         const { [bookId]: _done, ...rest } = next;
         next = rest;
       }

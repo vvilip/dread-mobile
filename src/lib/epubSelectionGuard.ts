@@ -1,4 +1,17 @@
-export const EPUB_SELECTION_GUARD = `function installSelectionGuard(doc, inside) {
+export const EPUB_SELECTION_GUARD = `function onVisiblePage(rendition, contents) {
+  return function (node, offset) {
+    var location = rendition.location;
+    if (!location || !location.start || !location.end) return true;
+    try {
+      var first = contents.range(location.start.cfi);
+      var last = contents.range(location.end.cfi);
+      return first.comparePoint(node, offset) >= 0 && last.comparePoint(node, offset) <= 0;
+    } catch (error) {
+      return true;
+    }
+  };
+}
+function installSelectionGuard(doc, visible) {
   var good = null;
   doc.addEventListener('selectionchange', function () {
     var selection = doc.getSelection();
@@ -6,13 +19,10 @@ export const EPUB_SELECTION_GUARD = `function installSelectionGuard(doc, inside)
       good = null;
       return;
     }
-    var rects = selection.getRangeAt(0).getClientRects();
-    var fits = true;
-    for (var i = 0; i < rects.length; i++) {
-      if (rects[i].width > 0 && !inside(rects[i])) fits = false;
-    }
-    if (fits) {
-      good = [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset];
+    var anchor = [selection.anchorNode, selection.anchorOffset];
+    var focus = [selection.focusNode, selection.focusOffset];
+    if (visible(anchor[0], anchor[1]) && visible(focus[0], focus[1])) {
+      good = anchor.concat(focus);
     } else if (good) {
       selection.setBaseAndExtent(good[0], good[1], good[2], good[3]);
     }
@@ -46,4 +56,23 @@ function installPageSnap(rendition) {
   window.addEventListener('scroll', function () {
     if (window.scrollX !== 0 || window.scrollY !== 0) window.scrollTo(0, 0);
   });
+}`;
+
+export const EPUB_SCROLL_LOCK = `function lockScroll(container) {
+  var left = container.scrollLeft;
+  var overflow = container.style.overflow;
+  var views = Array.prototype.slice.call(container.children);
+  views.forEach(function (view) {
+    view.style.transform = 'translateX(' + -left + 'px)';
+  });
+  container.style.overflow = 'clip';
+  container.scrollLeft = 0;
+  return function unlock() {
+    views.forEach(function (view) {
+      view.style.transform = '';
+    });
+    container.style.overflow = overflow;
+    void container.offsetWidth;
+    container.scrollLeft = left;
+  };
 }`;
