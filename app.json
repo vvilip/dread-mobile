@@ -2,7 +2,7 @@
   "expo": {
     "name": "dread",
     "slug": "dread",
-    "version": "1.2.4",
+    "version": "1.2.5",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -26,7 +26,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "de.dread.app",
-      "versionCode": 12
+      "versionCode": 13
     },
     "web": {
       "favicon": "./assets/favicon.png"
