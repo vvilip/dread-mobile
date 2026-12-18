@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import Animated, {
   FadeIn,
   FadeInDown,
@@ -18,7 +18,9 @@ import { useApp } from '../state/app';
 import { fonts, radius, spring } from '../theme/tokens';
 import { useTheme } from '../theme/ThemeProvider';
 import { BookCover } from './BookCover';
+import { Icon } from './Icon';
 import { ProgressBar } from './ProgressBar';
+import { RatingStars } from './RatingStars';
 import { Sheet } from './Sheet';
 import { Button, Field, MenuRow, Segmented } from './ui';
 
@@ -157,6 +159,8 @@ function Info({
         onChange={(next) => void changeStatus(next)}
       />
 
+      <RatingStars rating={book.rating} onRate={(rating) => void app.patchBook(book, { rating })} />
+
       <View style={[styles.facts, { borderColor: palette.line }]}>
         {facts.map(([term, value], index) => (
           <Animated.View
@@ -174,6 +178,31 @@ function Info({
           </Animated.View>
         ))}
       </View>
+
+      {lender ? null : (
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityLabel="Private"
+          accessibilityState={{ checked: book.private ?? false }}
+          onPress={() => void app.patchBook(book, { private: !book.private })}
+          style={[styles.privacy, { borderColor: palette.line }]}
+        >
+          <Icon name="lock" size={16} color={palette.muted} />
+          <View style={styles.privacyText}>
+            <Text style={[styles.privacyLabel, { color: palette.ink }]}>Private</Text>
+            <Text style={[styles.privacyHint, { color: palette.muted }]}>
+              Friends can’t see or borrow it
+            </Text>
+          </View>
+          <Switch
+            importantForAccessibility="no-hide-descendants"
+            value={book.private ?? false}
+            onValueChange={(value) => void app.patchBook(book, { private: value })}
+            trackColor={{ true: palette.accent, false: palette.line }}
+            thumbColor={palette.surface}
+          />
+        </Pressable>
+      )}
 
       <View style={styles.actions}>
         <View style={styles.actionHalf}>
@@ -345,6 +374,18 @@ const styles = StyleSheet.create({
   term: { fontFamily: fonts.ui, fontSize: 12, marginBottom: 2 },
   value: { fontFamily: fonts.uiMedium, fontSize: 15 },
   valueLarge: { fontFamily: fonts.display, fontSize: 20 },
+  privacy: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.card,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+  },
+  privacyText: { flex: 1, gap: 2 },
+  privacyLabel: { fontFamily: fonts.uiBold, fontSize: 14 },
+  privacyHint: { fontFamily: fonts.ui, fontSize: 12 },
   actions: { flexDirection: 'row', gap: 10 },
   actionHalf: { flex: 1 },
   form: { gap: 14 },

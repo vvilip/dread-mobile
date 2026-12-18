@@ -1,4 +1,4 @@
-import type { Book, BookStatus, Progress } from './api/types';
+import type { Book, BookPatch, BookStatus, Progress } from './api/types';
 
 const time = (iso: string | undefined) => (iso ? Date.parse(iso) : 0);
 
@@ -8,6 +8,46 @@ export function sortBooks(books: readonly Book[]): Book[] {
       time(b.progress?.updatedAt) - time(a.progress?.updatedAt) ||
       time(b.createdAt) - time(a.createdAt),
   );
+}
+
+export type LibrarySort = 'recent' | 'finished' | 'rating' | 'title' | 'added';
+
+export const LIBRARY_SORTS: { value: LibrarySort; label: string }[] = [
+  { value: 'recent', label: 'Last read' },
+  { value: 'finished', label: 'Finished' },
+  { value: 'rating', label: 'Rating' },
+  { value: 'title', label: 'Title' },
+  { value: 'added', label: 'Added' },
+];
+
+const recentFirst = (a: Book, b: Book) =>
+  time(b.progress?.updatedAt) - time(a.progress?.updatedAt) ||
+  time(b.createdAt) - time(a.createdAt);
+
+const COMPARATORS: Record<LibrarySort, (a: Book, b: Book) => number> = {
+  recent: recentFirst,
+  finished: (a, b) =>
+    time(b.finishedAt ?? undefined) - time(a.finishedAt ?? undefined) || recentFirst(a, b),
+  rating: (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || recentFirst(a, b),
+  title: (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }),
+  added: (a, b) => time(b.createdAt) - time(a.createdAt),
+};
+
+export function sortLibrary(books: readonly Book[], sort: LibrarySort): Book[] {
+  return [...books].sort(COMPARATORS[sort]);
+}
+
+export function nextRating(current: number | null | undefined, tapped: number): number {
+  return current === tapped ? 0 : tapped;
+}
+
+export function applyPatch(book: Book, patch: BookPatch, now = new Date().toISOString()): Book {
+  return {
+    ...book,
+    ...patch,
+    ...(patch.rating === undefined ? {} : { rating: patch.rating === 0 ? null : patch.rating }),
+    ...(patch.status === undefined ? {} : { finishedAt: patch.status === 'DONE' ? now : null }),
+  };
 }
 
 const fold = (s: string) =>

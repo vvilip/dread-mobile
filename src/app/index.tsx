@@ -26,11 +26,14 @@ import {
   continueReading,
   defaultShelf,
   filterByShelf,
+  LIBRARY_SORTS,
+  sortLibrary,
   shelfCounts,
   type Shelf,
 } from '../lib/library';
 import { pendingBadgeCount } from '../lib/social';
 import { useApp } from '../state/app';
+import { useLibrarySort } from '../state/librarySort';
 import { fonts, radius, spring, type ThemePreference } from '../theme/tokens';
 import { useTheme } from '../theme/ThemeProvider';
 
@@ -69,6 +72,8 @@ export default function LibraryScreen() {
   const [details, setDetails] = useState<Book | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
+  const [sort, setSort] = useLibrarySort();
 
   const { refreshSocial } = app;
   useFocusEffect(
@@ -81,7 +86,11 @@ export default function LibraryScreen() {
   const columns = Math.max(2, Math.floor((width - PADDING * 2 + GAP) / (MIN_CARD + GAP)));
   const cardWidth = (width - PADDING * 2 - GAP * (columns - 1)) / columns;
 
-  const visible = useMemo(() => filterByShelf(app.books, shelf), [app.books, shelf]);
+  const visible = useMemo(
+    () => sortLibrary(filterByShelf(app.books, shelf), sort),
+    [app.books, shelf, sort],
+  );
+  const sortLabel = LIBRARY_SORTS.find((option) => option.value === sort)?.label ?? '';
   const counts = useMemo(() => shelfCounts(app.books), [app.books]);
   const current = useMemo(
     () => (shelf === 'all' || shelf === 'READING' ? continueReading(app.books) : null),
@@ -180,7 +189,20 @@ export default function LibraryScreen() {
       {current ? <ContinueCard book={current} onPress={() => openBook(current)} /> : null}
 
       {visible.length > 0 ? (
-        <Text style={[styles.section, { color: palette.muted }]}>{SHELF_HEADINGS[shelf]}</Text>
+        <View style={styles.sectionRow}>
+          <Text style={[styles.section, { color: palette.muted }]}>{SHELF_HEADINGS[shelf]}</Text>
+          <PressableScale
+            onPress={() => setSortOpen(true)}
+            accessibilityLabel={`Sort by ${sortLabel}`}
+            style={[
+              styles.sortChip,
+              { backgroundColor: palette.surface, borderColor: palette.line },
+            ]}
+          >
+            <Icon name="list" size={13} color={palette.muted} />
+            <Text style={[styles.sortText, { color: palette.ink }]}>{sortLabel}</Text>
+          </PressableScale>
+        </View>
       ) : null}
     </View>
   );
@@ -286,6 +308,29 @@ export default function LibraryScreen() {
         }}
       />
 
+      <Sheet visible={sortOpen} onClose={() => setSortOpen(false)}>
+        <View style={styles.sheetForm}>
+          <Text style={[styles.sheetTitle, { color: palette.ink }]}>Sort by</Text>
+          {LIBRARY_SORTS.map((option) => (
+            <PressableScale
+              key={option.value}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: option.value === sort }}
+              onPress={() => {
+                setSort(option.value);
+                setSortOpen(false);
+              }}
+              style={[styles.sortRow, { borderColor: palette.line }]}
+            >
+              <Text style={[styles.sortRowText, { color: palette.ink }]}>{option.label}</Text>
+              {option.value === sort ? (
+                <Icon name="check" size={18} color={palette.accent} />
+              ) : null}
+            </PressableScale>
+          ))}
+        </View>
+      </Sheet>
+
       <Sheet visible={settingsOpen} onClose={() => setSettingsOpen(false)}>
         <View style={styles.sheetForm}>
           <Text style={[styles.sheetTitle, { color: palette.ink }]}>Settings</Text>
@@ -370,6 +415,25 @@ const styles = StyleSheet.create({
   },
   bannerText: { fontFamily: fonts.ui, fontSize: 13, flex: 1 },
   section: { fontFamily: fonts.uiBold, fontSize: 11, letterSpacing: 1.2 },
+  sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sortChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 30,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  sortText: { fontFamily: fonts.uiMedium, fontSize: 12 },
+  sortRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  sortRowText: { fontFamily: fonts.uiMedium, fontSize: 16 },
   empty: { alignItems: 'center', gap: 12, paddingTop: 48, paddingHorizontal: 24 },
   emptyTitle: { fontFamily: fonts.display, fontSize: 26 },
   emptyText: {

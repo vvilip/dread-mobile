@@ -18,6 +18,7 @@ import { ApiError, createApiClient, NetworkError, type ApiClient } from '../lib/
 import type {
   AuthResponse,
   Book,
+  BookPatch,
   BookStatus,
   FriendsOverview,
   Loan,
@@ -30,7 +31,7 @@ import {
   removeDownload,
   removeDownloadsById,
 } from '../lib/downloads';
-import { orphanedDownloads, sortBooks, withProgress } from '../lib/library';
+import { applyPatch, orphanedDownloads, sortBooks, withProgress } from '../lib/library';
 import { readJson, writeJson } from '../lib/storage/kv';
 import { clearSession, loadSession, saveSession, type Session } from '../lib/storage/session';
 import type { ProgressQueue } from '../lib/sync/progressQueue';
@@ -55,6 +56,7 @@ type AppContextValue = {
   upload: () => Promise<boolean>;
   rename: (book: Book, title: string, author: string | null) => Promise<void>;
   changeStatus: (book: Book, status: BookStatus) => Promise<Book | null>;
+  patchBook: (book: Book, patch: BookPatch) => Promise<Book | null>;
   remove: (book: Book) => Promise<void>;
   removeLocal: (book: Book) => void;
   markDownloaded: (book: Book) => void;
@@ -313,37 +315,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [api, handleAuthError, toast, updateBooks],
   );
 
-  const changeStatus = useCallback(
-    async (book: Book, status: BookStatus) => {
+  const patchBook = useCallback(
+    async (book: Book, patch: BookPatch) => {
       if (!api) return null;
-      updateBooks((current) =>
-        current.map((b) =>
-          b.id === book.id
-            ? {
-                ...b,
-                status,
-                finishedAt: status === 'DONE' ? new Date().toISOString() : null,
-              }
-            : b,
-        ),
-      );
+      const restore = (b: Book): Book => ({
+        ...b,
+        status: book.status,
+        finishedAt: book.finishedAt,
+        rating: book.rating,
+        private: book.private,
+      });
+      updateBooks((current) => current.map((b) => (b.id === book.id ? applyPatch(b, patch) : b)));
       try {
-        const updated = await api.updateBook(book.id, { status });
+        const updated = await api.updateBook(book.id, patch);
         updateBooks((current) =>
           current.map((b) => (b.id === book.id ? { ...updated, progress: b.progress } : b)),
         );
         return updated;
       } catch (e) {
-        updateBooks((current) =>
-          current.map((b) =>
-            b.id === book.id ? { ...b, status: book.status, finishedAt: book.finishedAt } : b,
-          ),
-        );
+        updateBooks((current) => current.map((b) => (b.id === book.id ? restore(b) : b)));
         if (!handleAuthError(e)) toast(messageOf(e), 'error');
         return null;
       }
     },
     [api, handleAuthError, toast, updateBooks],
+  );
+
+  const changeStatus = useCallback(
+    (book: Book, status: BookStatus) => patchBook(book, { status }),
+    [patchBook],
   );
 
   const remove = useCallback(
@@ -414,6 +414,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       upload,
       rename,
       changeStatus,
+      patchBook,
       remove,
       removeLocal,
       markDownloaded,
@@ -439,6 +440,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       upload,
       rename,
       changeStatus,
+      patchBook,
       remove,
       removeLocal,
       markDownloaded,

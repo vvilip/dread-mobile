@@ -22,6 +22,8 @@ export type Book = {
   hasCover: boolean;
   status: BookStatus;
   finishedAt: string | null;
+  rating?: number | null;
+  private?: boolean;
   pageCount: number | null;
   createdAt: string;
   updatedAt: string;
@@ -50,6 +52,8 @@ export type BookPatch = {
   title?: string;
   author?: string | null;
   status?: BookStatus;
+  rating?: number;
+  private?: boolean;
 };
 
 export type StatsRange = { from?: string; to?: string };

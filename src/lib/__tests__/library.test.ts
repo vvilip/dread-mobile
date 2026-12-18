@@ -1,10 +1,13 @@
 import type { Book, Progress } from '../api/types';
 import {
+  applyPatch,
   continueReading,
   filterBooks,
   localFileName,
+  nextRating,
   orphanedDownloads,
   sortBooks,
+  sortLibrary,
   withProgress,
 } from '../library';
 
@@ -110,5 +113,81 @@ describe('orphanedDownloads', () => {
 
   it('keeps everything when the library still has the books', () => {
     expect(orphanedDownloads(new Set(['a']), [book('a')])).toEqual([]);
+  });
+});
+
+describe('sortLibrary', () => {
+  const zen = book('zen', {
+    title: 'Zen',
+    createdAt: '2026-01-03T00:00:00.000Z',
+    rating: 3,
+    finishedAt: '2026-03-01T00:00:00.000Z',
+    progress: progress('2026-02-01T00:00:00.000Z'),
+  });
+  const alpha = book('alpha', {
+    title: 'alpha',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    rating: 5,
+    progress: progress('2026-04-01T00:00:00.000Z'),
+  });
+  const middle = book('middle', {
+    title: 'Middle',
+    createdAt: '2026-01-02T00:00:00.000Z',
+    finishedAt: '2026-05-01T00:00:00.000Z',
+  });
+  const all = [middle, zen, alpha];
+  const ids = (books: Book[]) => books.map((b) => b.id);
+
+  it('orders by last read by default', () => {
+    expect(ids(sortLibrary(all, 'recent'))).toEqual(['alpha', 'zen', 'middle']);
+  });
+
+  it('puts the latest finished first and unfinished books last', () => {
+    expect(ids(sortLibrary(all, 'finished'))).toEqual(['middle', 'zen', 'alpha']);
+  });
+
+  it('puts the best rated first and unrated books last', () => {
+    expect(ids(sortLibrary(all, 'rating'))).toEqual(['alpha', 'zen', 'middle']);
+  });
+
+  it('sorts titles alphabetically regardless of case', () => {
+    expect(ids(sortLibrary(all, 'title'))).toEqual(['alpha', 'middle', 'zen']);
+  });
+
+  it('puts the newest additions first', () => {
+    expect(ids(sortLibrary(all, 'added'))).toEqual(['zen', 'middle', 'alpha']);
+  });
+});
+
+describe('nextRating', () => {
+  it('sets the tapped number of stars', () => {
+    expect(nextRating(null, 4)).toBe(4);
+    expect(nextRating(2, 5)).toBe(5);
+  });
+
+  it('clears the rating when the current star is tapped again', () => {
+    expect(nextRating(4, 4)).toBe(0);
+  });
+});
+
+describe('applyPatch', () => {
+  it('stores a rating and clears it with zero', () => {
+    expect(applyPatch(book('a'), { rating: 4 }).rating).toBe(4);
+    expect(applyPatch(book('a', { rating: 4 }), { rating: 0 }).rating).toBeNull();
+  });
+
+  it('marks a book private', () => {
+    expect(applyPatch(book('a'), { private: true }).private).toBe(true);
+  });
+
+  it('stamps the finish time when a book is done and clears it when reopened', () => {
+    const done = applyPatch(book('a'), { status: 'DONE' }, '2026-12-18T10:00:00.000Z');
+    expect(done.finishedAt).toBe('2026-12-18T10:00:00.000Z');
+    expect(applyPatch(done, { status: 'READING' }).finishedAt).toBeNull();
+  });
+
+  it('keeps the rest of the book', () => {
+    const original = book('a', { title: 'Dune', rating: 2 });
+    expect(applyPatch(original, { private: true })).toMatchObject({ title: 'Dune', rating: 2 });
   });
 });

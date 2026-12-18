@@ -88,6 +88,24 @@ export function BookCard({ book, width, index, downloaded, onPress, onInfo }: Pr
             </Text>
           </View>
         ) : null}
+        {book.private || book.rating ? (
+          <View style={styles.lender}>
+            {book.private ? (
+              <>
+                <Icon name="lock" size={10} color={palette.muted} />
+                <Text style={[styles.lenderText, { color: palette.muted }]}>Private</Text>
+              </>
+            ) : null}
+            {book.rating ? (
+              <Text
+                accessibilityLabel={`Rated ${book.rating} of 5`}
+                style={[styles.lenderText, { color: palette.accent }]}
+              >
+                ★ {book.rating}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
         {percentage > 0 && book.status !== 'DONE' ? (
           <ProgressBar
             value={percentage}
