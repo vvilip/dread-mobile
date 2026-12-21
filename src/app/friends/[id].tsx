@@ -14,15 +14,17 @@ import Animated, { FadeIn, FadeInDown, useReducedMotion } from 'react-native-rea
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BookCover } from '../../components/BookCover';
+import { Heatmap } from '../../components/Heatmap';
 import { Icon } from '../../components/Icon';
 import { PillButton } from '../../components/SocialRow';
 import { Button } from '../../components/ui';
 import { ApiError, type ApiClient } from '../../lib/api/client';
-import type { FriendBook, Loan } from '../../lib/api/types';
+import type { Activity, FriendBook, Loan } from '../../lib/api/types';
 import { errorMessage, libraryLoanFrom, pendingRequestFor, returnPrompt } from '../../lib/social';
+import { totalPages } from '../../lib/stats';
 import { useApp } from '../../state/app';
 import { useToast } from '../../state/toast';
-import { fonts, spring } from '../../theme/tokens';
+import { fonts, radius, spring } from '../../theme/tokens';
 import { useTheme } from '../../theme/ThemeProvider';
 
 const GAP = 18;
@@ -62,6 +64,7 @@ export default function FriendLibraryScreen() {
   const reduceMotion = useReducedMotion();
   const { width } = useWindowDimensions();
   const [books, setBooks] = useState<FriendBook[] | null>(null);
+  const [activity, setActivity] = useState<Activity | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -87,6 +90,10 @@ export default function FriendLibraryScreen() {
       }
       setLoading(false);
     });
+    api
+      .friendActivity(id)
+      .then((result) => !cancelled && setActivity(result))
+      .catch(() => !cancelled && setActivity(null));
     return () => {
       cancelled = true;
     };
@@ -246,6 +253,19 @@ export default function FriendLibraryScreen() {
         />
       ) : null}
       {error ? <Text style={[styles.error, { color: palette.accent }]}>{error}</Text> : null}
+      {activity && !error ? (
+        <View
+          style={[styles.panel, { backgroundColor: palette.surface, borderColor: palette.line }]}
+        >
+          <View style={styles.panelHead}>
+            <Text style={[styles.panelTitle, { color: palette.ink }]}>
+              {totalPages(activity.days).toLocaleString()} pages
+            </Text>
+            <Text style={[styles.section, { color: palette.muted }]}>LAST 12 MONTHS</Text>
+          </View>
+          <Heatmap days={activity.days} end={activity.to} />
+        </View>
+      ) : null}
     </View>
   );
 
@@ -333,6 +353,15 @@ const styles = StyleSheet.create({
   title: { fontFamily: fonts.display, fontSize: 38, letterSpacing: -1 },
   subtitle: { fontFamily: fonts.uiMedium, fontSize: 13, marginTop: 2 },
   error: { fontFamily: fonts.uiMedium, fontSize: 13 },
+  panel: {
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 16,
+    gap: 14,
+  },
+  panelHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  panelTitle: { fontFamily: fonts.display, fontSize: 20 },
+  section: { fontFamily: fonts.uiBold, fontSize: 11, letterSpacing: 1.2 },
   shadow: {
     shadowColor: '#1C1A17',
     shadowOpacity: 0.16,

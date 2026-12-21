@@ -1,4 +1,5 @@
 import type {
+  Activity,
   AddFriendResult,
   AuthResponse,
   Book,
@@ -132,6 +133,7 @@ export function createApiClient({ baseUrl, getToken, fetch: doFetch = fetch }: A
       request<void>(`/friends/requests/${id}`, { method: 'DELETE' }),
     unfriend: (userId: string) => request<void>(`/friends/${userId}`, { method: 'DELETE' }),
     friendBooks: (userId: string) => request<FriendBook[]>(`/friends/${userId}/books`),
+    friendActivity: (userId: string) => request<Activity>(`/friends/${userId}/activity`),
 
     listLoans: () => request<LoansOverview>('/loans'),
     requestBookLoan: (bookId: string) =>

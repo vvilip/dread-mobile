@@ -269,6 +269,17 @@ describe('friends', () => {
     await expect(api.friendBooks('u2')).resolves.toEqual(books);
     expect(calls[0]?.url).toBe('https://srv/api/friends/u2/books');
   });
+
+  it("loads a friend's daily reading activity", async () => {
+    const activity = {
+      from: '2025-12-22',
+      to: '2026-12-21',
+      days: [{ date: '2026-12-20', pages: 23, seconds: 1800 }],
+    };
+    const { api, calls } = client([json(200, activity)]);
+    await expect(api.friendActivity('u2')).resolves.toEqual(activity);
+    expect(calls[0]?.url).toBe('https://srv/api/friends/u2/activity');
+  });
 });
 
 describe('loans', () => {

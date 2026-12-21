@@ -71,6 +71,8 @@ export type StatsBook = {
   pagesPerHour: number | null;
 };
 
+export type Activity = { from: string; to: string; days: StatsDay[] };
+
 export type Stats = {
   from: string;
   to: string;

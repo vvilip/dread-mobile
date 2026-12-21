@@ -91,10 +91,9 @@ export function BookCard({ book, width, index, downloaded, onPress, onInfo }: Pr
         {book.private || book.rating ? (
           <View style={styles.lender}>
             {book.private ? (
-              <>
-                <Icon name="lock" size={10} color={palette.muted} />
-                <Text style={[styles.lenderText, { color: palette.muted }]}>Private</Text>
-              </>
+              <View accessible accessibilityRole="image" accessibilityLabel="Private">
+                <Icon name="lock" size={11} color={palette.muted} />
+              </View>
             ) : null}
             {book.rating ? (
               <Text

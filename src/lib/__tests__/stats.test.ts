@@ -1,4 +1,4 @@
-import { formatDuration, heatmapGrid, levelFor, monthLabels, rangeFor } from '../stats';
+import { formatDuration, heatmapGrid, levelFor, monthLabels, rangeFor, totalPages } from '../stats';
 
 describe('levelFor', () => {
   it('maps pages to five intensity buckets relative to the busiest day', () => {
@@ -59,5 +59,17 @@ describe('formatDuration', () => {
     expect(formatDuration(45 * 60)).toBe('45 min');
     expect(formatDuration(3 * 3600 + 20 * 60)).toBe('3 h 20 min');
     expect(formatDuration(2 * 3600)).toBe('2 h');
+  });
+});
+
+describe('totalPages', () => {
+  it('sums the pages of all days', () => {
+    expect(
+      totalPages([
+        { date: '2026-12-19', pages: 12, seconds: 600 },
+        { date: '2026-12-20', pages: 30, seconds: 1500 },
+      ]),
+    ).toBe(42);
+    expect(totalPages([])).toBe(0);
   });
 });

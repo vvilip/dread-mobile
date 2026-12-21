@@ -85,3 +85,7 @@ export function formatDuration(seconds: number): string {
   const rest = minutes % 60;
   return rest ? `${hours} h ${rest} min` : `${hours} h`;
 }
+
+export function totalPages(days: readonly StatsDay[]): number {
+  return days.reduce((sum, day) => sum + day.pages, 0);
+}
